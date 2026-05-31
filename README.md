@@ -19,8 +19,9 @@ Jeśli wtyczka przestanie działać prawidłowo, należy:
 
 # Co dodaje to rozszerzenie
 
-- Autokopanie działa w tle
-- Tryb turbo w polowaniu (omija czas oczekiwania na potwora raz na 10 sekund)
+- Timery w menu
+- Automatyzacja areny, obozu i farmy
+- Kopalnia działa prawidłowo w tle
 - Podgląd misji kopania bezpośrednio na stronie gdzie się kopie (z możliwością odbioru nagrody za zadanie)
 - Pokazuje dodatkową statystykę w zakładnie `Polowanie`. Przy każdym potworze widnieją dwie nowe statystyki:
   - Exp/godzinę (biorąc pod uwagę aktualny damage postaci)

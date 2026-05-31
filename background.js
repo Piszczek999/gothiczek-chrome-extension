@@ -15,6 +15,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
         // "scripts/mineGame.js",
         "scripts/mineQuest.js",
         "scripts/timers.js",
+        "scripts/automation.js",
         "scripts/hooks.js",
         // "scripts/mineGameRAW.js",
       ],

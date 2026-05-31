@@ -7,7 +7,7 @@ Ext.timers = {
     Ext.timers.loop();
   },
 
-  loop() {
+  async loop() {
     setTimeout(Ext.timers.loop, 1000);
     Ext.timers.renderArenaTimer();
     Ext.timers.renderGuardTimer();
@@ -19,7 +19,7 @@ Ext.timers = {
   renderArenaTimer() {
     Ext.timers.renderTimer(
       "nav-arena",
-      App.state.character.arenaState.cooldownUntil,
+      App.state.character.arenaState?.cooldownUntil || 0,
       5 * HOUR,
       [
         { below: 5 * MINUTE, color: "yellow" }, // < 5 min  → yellow
@@ -44,10 +44,15 @@ Ext.timers = {
   },
 
   renderCampTimer() {
+    const monstrumData = App.state.monstrumData?.[App.state.myCampId];
+    if (!monstrumData) return;
+
+    const isSpawned = !!monstrumData.spawnedAt;
+
     Ext.timers.renderTimer(
       "nav-camp",
-      App.state.monstrumData?.[App.state.myCampId]?.nextSpawnAt || 0,
-      2 * HOUR,
+      isSpawned ? monstrumData.joinWindowEndsAt : monstrumData.nextSpawnAt || 0,
+      isSpawned ? 20 * MINUTE : 2 * HOUR,
       [
         { below: 5 * MINUTE, color: "yellow" }, // < 5 min  → yellow
         { below: HOUR, color: "orange" }, // < 1 hr   → orange
@@ -95,6 +100,7 @@ Ext.timers = {
     // Get shortest plant
     let shortestCd = Number.MAX_VALUE;
     let shortestPlot = null;
+    if (!App.state.farmPlots) return;
     App.state.farmPlots
       .filter((plot) => plot.state != "empty")
       .forEach((plot) => {

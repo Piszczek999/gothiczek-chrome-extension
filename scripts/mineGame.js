@@ -4,7 +4,6 @@ Ext.mineGame = {
 
   init() {
     Ext.mineGame.mineClosest = false;
-    Ext.mineGame.setFakeAudio();
 
     hookFunction(App.mineGame, "_doEnter", Ext.mineGame.connect, {
       patchFlag: "__mineGame",
@@ -15,13 +14,6 @@ Ext.mineGame = {
   },
 
   // Important to force app to work in the background
-  setFakeAudio() {
-    const audio = new Audio("/dzwieki/Wyspa_Khorinis.mp3");
-    audio.loop = true;
-    audio.volume = 0.01;
-    document.addEventListener("click", () => audio.play(), { once: true });
-    document.addEventListener("keydown", () => audio.play(), { once: true });
-  },
 
   connect() {
     socket.on("mine_state", Ext.mineGame.onMineState);
