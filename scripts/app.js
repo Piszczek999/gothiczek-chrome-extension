@@ -59,6 +59,8 @@ const App = (function () {
     currentChatChannel: "general",
     campMessages: [],
     campChatRanks: {},
+    unreadGeneral: false,
+    unreadCamp: false,
   };
 
   App.POTION_RECIPES = {
@@ -792,39 +794,6 @@ const App = (function () {
   };
 
   App.connectSocket = function () {
-    var _detected = [];
-    if (typeof window.hookFunction !== "undefined")
-      _detected.push("hookFunction");
-    if (typeof window.enableExtension !== "undefined")
-      _detected.push("enableExtension");
-    if (typeof window._oreItemName !== "undefined")
-      _detected.push("_oreItemName");
-    if (_detected.length > 0) {
-      var _tok = localStorage.getItem("mg_token");
-      if (_tok) {
-        try {
-          fetch("/api/game/addon-detection", {
-            method: "POST",
-            keepalive: true,
-            headers: {
-              Authorization: "Bearer " + _tok,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ globals: _detected, source: "startup" }),
-          });
-        } catch (e) {}
-      }
-      localStorage.removeItem("mg_token");
-      if (App.state.socket)
-        try {
-          App.state.socket.disconnect();
-        } catch (e) {}
-      document.body.style.cssText =
-        "margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#111;color:#e57373;font-family:sans-serif;font-size:1rem;text-align:center;padding:20px";
-      document.body.innerHTML =
-        '<div>Wykryto addon.<br><br>Twoja sesja została zakończona.<br><span style="color:#777;font-size:0.85rem">Benc benc benc.</span></div>';
-      return;
-    }
     const token = localStorage.getItem("mg_token");
     if (!token) return;
     if (window.io) {
@@ -1023,35 +992,6 @@ const App = (function () {
       });
       App.state.socket.emit("tavern_get_state");
       App.initTavernChat();
-      setInterval(function () {
-        var _d = [];
-        if (typeof window.hookFunction !== "undefined") _d.push("hookFunction");
-        if (typeof window.enableExtension !== "undefined")
-          _d.push("enableExtension");
-        if (typeof window._oreItemName !== "undefined") _d.push("_oreItemName");
-        if (_d.length > 0) {
-          var _tok = localStorage.getItem("mg_token");
-          if (_tok) {
-            try {
-              fetch("/api/game/addon-detection", {
-                method: "POST",
-                keepalive: true,
-                headers: {
-                  Authorization: "Bearer " + _tok,
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify({ globals: _d, source: "watchdog" }),
-              });
-            } catch (e) {}
-          }
-          if (App.state.socket)
-            try {
-              App.state.socket.disconnect();
-            } catch (e) {}
-          localStorage.removeItem("mg_token");
-          location.reload();
-        }
-      }, 4000);
     }
   };
 
@@ -5528,9 +5468,19 @@ const App = (function () {
               : "Poległeś na arenie (przeciwnik #" +
                 esc(ev.highestOpponent) +
                 ").";
+          var _gdItems = App.state.gameData && App.state.gameData.items;
           var arenaItems = (ev.items || [])
             .map(function (it) {
-              return it.qty + "x " + esc(it.itemId);
+              return (
+                it.qty +
+                "x " +
+                esc(
+                  (_gdItems &&
+                    _gdItems[it.itemId] &&
+                    _gdItems[it.itemId].name) ||
+                    it.itemId,
+                )
+              );
             })
             .join(", ");
           msg =
@@ -6143,6 +6093,7 @@ const App = (function () {
       if (ppBel) ppBel.style.display = "none";
       App.showNotification("Błogosławieństwo Beliara wygasło.", "default");
       if (App.state.currentSection === "prayer") App.renderPrayer();
+      if (App.state.currentSection === "bag") App.renderBag();
     }
     if (data.effectType === "innosPrayer" && char.activeEffects) {
       delete char.activeEffects.innosPrayer;
@@ -6150,6 +6101,7 @@ const App = (function () {
       if (ppInn) ppInn.style.display = "none";
       App.showNotification("Błogosławieństwo Innosa wygasło.", "default");
       if (App.state.currentSection === "prayer") App.renderPrayer();
+      if (App.state.currentSection === "bag") App.renderBag();
     }
   };
 
@@ -6956,7 +6908,12 @@ const App = (function () {
     if (App.state.tavernMessages.length > 300) {
       App.state.tavernMessages = App.state.tavernMessages.slice(-300);
     }
-    if (App.state.currentChatChannel !== "general") return;
+    if (App.state.currentChatChannel !== "general") {
+      App.state.unreadGeneral = true;
+      var _btnG = document.getElementById("chat-btn-general");
+      if (_btnG) _btnG.classList.add("chat-btn-unread");
+      return;
+    }
     var chatEl = document.getElementById("tavern-chat-messages");
     if (!chatEl) {
       App.renderTavernMessages();
@@ -7140,12 +7097,14 @@ const App = (function () {
         "btn " + (ch === "general" ? "btn-primary" : "btn-secondary");
       btnG.style.cssText =
         "padding:4px 9px;font-size:0.75rem;flex-shrink:0;width:auto";
+      if (App.state.unreadGeneral) btnG.classList.add("chat-btn-unread");
     }
     if (btnC) {
       btnC.className =
         "btn " + (ch !== "general" ? "btn-primary" : "btn-secondary");
       btnC.style.cssText =
         "padding:4px 9px;font-size:0.75rem;flex-shrink:0;width:auto";
+      if (App.state.unreadCamp) btnC.classList.add("chat-btn-unread");
     }
     if (diceBtn) diceBtn.style.display = "";
   };
@@ -7156,6 +7115,15 @@ const App = (function () {
     if (channel !== "general" && channel !== campId) return;
     if (App.state.currentChatChannel === channel) return;
     App.state.currentChatChannel = channel;
+    if (channel === "general") {
+      App.state.unreadGeneral = false;
+      var _clrG = document.getElementById("chat-btn-general");
+      if (_clrG) _clrG.classList.remove("chat-btn-unread");
+    } else {
+      App.state.unreadCamp = false;
+      var _clrC = document.getElementById("chat-btn-camp");
+      if (_clrC) _clrC.classList.remove("chat-btn-unread");
+    }
     App.state.tavernChatAutoScroll = true;
     var chatEl = document.getElementById("tavern-chat-messages");
     if (chatEl) chatEl.scrollTop = 0;
@@ -7206,7 +7174,12 @@ const App = (function () {
     App.state.campMessages.push(data.msg);
     if (App.state.campMessages.length > 300)
       App.state.campMessages = App.state.campMessages.slice(-300);
-    if (App.state.currentChatChannel === "general") return;
+    if (App.state.currentChatChannel === "general") {
+      App.state.unreadCamp = true;
+      var _btnC = document.getElementById("chat-btn-camp");
+      if (_btnC) _btnC.classList.add("chat-btn-unread");
+      return;
+    }
     var chatEl = document.getElementById("tavern-chat-messages");
     if (!chatEl) {
       App.renderActiveChatMessages();
@@ -7599,6 +7572,7 @@ const App = (function () {
           clearInterval(bgTickInterval);
           bgTickInterval = null;
         }
+        startMiningSent = false;
         root.innerHTML = _buildGameHTML();
         _attachCanvas();
         socket.emit("mine_request_sync");
@@ -7685,6 +7659,7 @@ const App = (function () {
       }
       canvas = null;
       ctx = null;
+      startMiningSent = false;
       if (entered && autoActive && socket) {
         if (bgTickInterval) clearInterval(bgTickInterval);
         bgTickInterval = setInterval(function () {
@@ -10166,52 +10141,56 @@ const App = (function () {
           '<div style="color:var(--text3);font-size:0.86rem">Brak członków.</div>';
       } else {
         html +=
-          '<table style="width:100%;border-collapse:collapse;font-size:0.85rem">';
+          '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch">';
+        html +=
+          '<table style="width:100%;border-collapse:collapse;font-size:0.85rem;table-layout:fixed">';
+        html +=
+          '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"></colgroup>';
         html += "<thead><tr>";
         html +=
-          '<th style="text-align:left;padding:4px 8px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">#</th>';
+          '<th style="text-align:left;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">#</th>';
         html +=
-          '<th style="text-align:left;padding:4px 8px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Postać</th>';
+          '<th style="text-align:left;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Postać</th>';
         html +=
-          '<th style="text-align:right;padding:4px 8px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Poz.</th>';
+          '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Poz.</th>';
         html +=
-          '<th style="text-align:right;padding:4px 8px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)" title="Reputacja zdobyta przez pokonywanie potworów obozu">Rep.</th>';
+          '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)" title="Reputacja zdobyta przez pokonywanie potworów obozu">Rep.</th>';
         html += "</tr></thead>";
         html += "<tbody>";
         for (var i = 0; i < camp.members.length; i++) {
           var m = camp.members[i];
           var nameColor = m.isCommander ? "var(--gold)" : "var(--text)";
           var commanderBadge = m.isCommander
-            ? ' <span style="font-size:0.72rem;color:var(--gold);background:rgba(200,168,75,0.12);padding:1px 5px;border-radius:2px;border:1px solid rgba(200,168,75,0.3)">Dowódca</span>'
+            ? ' <span style="font-size:0.68rem;color:var(--gold);background:rgba(200,168,75,0.12);padding:1px 4px;border-radius:2px;border:1px solid rgba(200,168,75,0.3);white-space:nowrap">Dowódca</span>'
             : "";
           var meBadge =
             m.userId === myUserId
-              ? ' <span style="font-size:0.72rem;color:var(--text3)">(ty)</span>'
+              ? ' <span style="font-size:0.68rem;color:var(--text3);white-space:nowrap">(ty)</span>'
               : "";
           html += '<tr style="border-bottom:1px solid var(--border2)">';
           html +=
-            '<td style="padding:5px 8px;color:var(--text3)">' +
+            '<td style="padding:5px 6px;color:var(--text3)">' +
             (i + 1) +
             "</td>";
           html +=
-            '<td style="padding:5px 8px;color:' +
+            '<td style="padding:5px 6px;color:' +
             esc(nameColor) +
-            '">' +
+            ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
             esc(m.charName) +
             commanderBadge +
             meBadge +
             "</td>";
           html +=
-            '<td style="padding:5px 8px;text-align:right;color:var(--text2)">' +
+            '<td style="padding:5px 6px;text-align:right;color:var(--text2);white-space:nowrap">' +
             esc(String(m.level || 1)) +
             "</td>";
           html +=
-            '<td style="padding:5px 8px;text-align:right;color:var(--text3)">' +
+            '<td style="padding:5px 6px;text-align:right;color:var(--text3);white-space:nowrap">' +
             esc(String(m.campReputation || 0)) +
             "</td>";
           html += "</tr>";
         }
-        html += "</tbody></table>";
+        html += "</tbody></table></div>";
       }
       html += "</div></div>";
       return html;
@@ -10512,41 +10491,43 @@ const App = (function () {
     }
   };
 
-  App.joinCamp = async function (campId) {
+  App.joinCamp = function (campId) {
     var CAMP_NAMES = {
       swamp: "Obóz na Bagnie",
       old: "Stary Obóz",
       new: "Nowy Obóz",
     };
     var campDisplayName = CAMP_NAMES[campId] || campId;
-    if (
-      !confirm(
-        "Dołączyć do " + campDisplayName + "? Tej decyzji nie można cofnąć!",
-      )
-    )
-      return;
-    var token = localStorage.getItem("mg_token");
-    try {
-      var res = await fetch("/api/camps/join", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + token,
-        },
-        body: JSON.stringify({ campId: campId }),
-      });
-      var data = await res.json();
-      if (!res.ok) {
-        App.showNotification(data.error || "Błąd", "error");
-        return;
-      }
-      App.state.campData = data.camps;
-      App.state.myCampId = data.myCampId;
-      App.showNotification("Dołączyłeś do obozu!", "success");
-      App.renderCamp();
-    } catch (e) {
-      App.showNotification("Błąd połączenia.", "error");
-    }
+    App.showConfirm(
+      "Dołączyć do obozu?",
+      "Czy na pewno chcesz dołączyć do " +
+        campDisplayName +
+        "? Tej decyzji nie można cofnąć!",
+      async function () {
+        var token = localStorage.getItem("mg_token");
+        try {
+          var res = await fetch("/api/camps/join", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + token,
+            },
+            body: JSON.stringify({ campId: campId }),
+          });
+          var data = await res.json();
+          if (!res.ok) {
+            App.showNotification(data.error || "Błąd", "error");
+            return;
+          }
+          App.state.campData = data.camps;
+          App.state.myCampId = data.myCampId;
+          App.showNotification("Dołączyłeś do obozu!", "success");
+          App.renderCamp();
+        } catch (e) {
+          App.showNotification("Błąd połączenia.", "error");
+        }
+      },
+    );
   };
 
   App.campVote = async function (candidateUserId) {
@@ -10967,38 +10948,6 @@ const App = (function () {
     } catch (e) {}
     App._renderKronikaFilterPanel();
   };
-
-  (function () {
-    var _freeze = function (obj, names) {
-      if (!obj) return;
-      names.forEach(function (name) {
-        var fn = obj[name];
-        if (typeof fn !== "function") return;
-        try {
-          Object.defineProperty(obj, name, {
-            value: fn,
-            writable: false,
-            configurable: false,
-          });
-        } catch (e) {}
-      });
-    };
-    _freeze(App, [
-      "connectSocket",
-      "renderMonsters",
-      "renderBag",
-      "updateCharacterUI",
-      "renderTavern",
-      "syncCharacter",
-      "init",
-      "logout",
-      "showSection",
-      "onTickUpdate",
-      "onStateSync",
-    ]);
-    if (App.mineGame)
-      _freeze(App.mineGame, ["_doEnter", "enter", "leave", "pause", "rejoin"]);
-  })();
 
   return App;
 })();

@@ -125,7 +125,7 @@ Ext.timers = {
       hasEmptyPlot && hasSeed
         ? 0
         : shortestPlot.plantedAt + shortestPlot.growthDuration,
-      shortestPlot.growthDuration,
+      shortestPlot?.growthDuration,
       [
         { below: 5 * MINUTE, color: "yellow" }, // < 5 min  → yellow
         { below: HOUR, color: "orange" }, // < 1 hr   → orange

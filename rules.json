@@ -1,0 +1,14 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": { "extensionPath": "/scripts/app.js" }
+    },
+    "condition": {
+      "urlFilter": "**/js/app.js",
+      "resourceTypes": ["script"]
+    }
+  }
+]

@@ -9,7 +9,8 @@ function hookFunctionn(target, functionName, callback, options = {}) {
     const original = target?.[functionName];
 
     if (typeof original !== "function") {
-      setTimeout(tryPatch, 500);
+      console.log(functionName, "is not a function");
+      setTimeout(tryPatch, 100);
       return;
     }
 

@@ -24,11 +24,11 @@ Ext.automation = {
     if (arenaState && arenaState.active) return;
 
     const activity = App.state.character.activity;
-    Ext.automation.lastActivity =
-      activity?.type || (App.state.inMine ? "mining" : "");
     if (activity?.type === "brewing") return;
 
-    if ((arenaState.cooldownUntil || 0) < Date.now()) {
+    if ((arenaState?.cooldownUntil || 0) < Date.now()) {
+      Ext.automation.lastActivity =
+        activity?.type || (App.state.inMine ? "mining" : "");
       if (Ext.automation.lastActivity === "hunting")
         Ext.automation.lastMonsterId = activity.monsterId;
 

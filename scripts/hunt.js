@@ -1,6 +1,7 @@
 Ext.hunt = {
   init() {
     hookFunctionn(App, "renderMonsters", Ext.hunt.onHuntSection);
+    if (App.state.currentSection == "hunt") Ext.hunt.onHuntSection();
   },
 
   onHuntSection() {

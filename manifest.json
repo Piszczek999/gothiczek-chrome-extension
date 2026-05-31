@@ -3,19 +3,42 @@
   "name": "Gothiczek Helper",
   "version": "1.0",
   "description": "Helper for gothiczek.pl",
-  "permissions": ["scripting"],
+  "permissions": ["scripting", "declarativeNetRequest"],
   "action": {
     "default_popup": "popup/popup.html"
   },
   "host_permissions": ["<all_urls>"],
-  "background": {
-    "service_worker": "background.js"
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "ruleset",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
   },
+  "web_accessible_resources": [
+    {
+      "resources": ["scripts/app.js"],
+      "matches": ["*://*.gothiczek.pl/*"]
+    }
+  ],
   "content_scripts": [
     {
       "matches": ["*://*.gothiczek.pl/*"],
       "css": ["scripts/my_styles.css"],
-      "run_at": "document_end"
+      "js": [
+        "scripts/ext.js",
+        "scripts/helper.js",
+        "scripts/hunt.js",
+        "scripts/bag.js",
+        "scripts/totalGold.js",
+        "scripts/timers.js",
+        "scripts/automation.js",
+        "scripts/hooks.js"
+      ],
+      "run_at": "document_end",
+      "world": "MAIN"
     }
   ]
 }
