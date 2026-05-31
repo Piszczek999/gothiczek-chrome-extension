@@ -56,6 +56,9 @@ const App = (function () {
     monstrumData: null,
     _monstrumTimer: null,
     campMonsterBlink: false,
+    currentChatChannel: "general",
+    campMessages: [],
+    campChatRanks: {},
   };
 
   App.POTION_RECIPES = {
@@ -133,6 +136,8 @@ const App = (function () {
     "spoiwo",
     "magiczny_klejnot",
     "element_bizuterii",
+    "zelazna_sztabka",
+    "czarny_ksztaltek",
     "klamra",
     "garbowana_skora",
     "wzmacniana_skora",
@@ -140,12 +145,33 @@ const App = (function () {
     "pierscien_sily",
     "pierscien_potegi",
     "pierscien_wladzy",
+    "pierscien_zahartowany",
+    "pierscien_kutego_zelaza",
+    "pierscien_mistrza_kuzni",
+    "pierscien_czarnego_zelaza",
+    "pierscien_straznika_kopalni",
+    "pierscien_komandora",
+    "pierscien_wladcy_rudy",
     "amulet_giganta",
     "amulet_tytana",
     "amulet_niezlomnego",
+    "amulet_hartownika",
+    "amulet_zelaznej_woli",
+    "amulet_mistrza_zelaza",
+    "amulet_czarnej_iskry",
+    "amulet_straznika_bariery",
+    "amulet_starego_obozu",
+    "amulet_sniacego",
     "pas_wedrowca",
     "pas_straznika",
     "pas_gladiatora",
+    "pas_zahartowany",
+    "pas_zelaznego_lancucha",
+    "pas_kutego_zelaza",
+    "pas_czarnego_zelaza",
+    "pas_runicznego_zelaza",
+    "pas_mistrza_kopalni",
+    "pas_wladcy_bariery",
   ]);
 
   App.MONSTER_GIF_MAP = {
@@ -735,10 +761,70 @@ const App = (function () {
           if (mEffPill) mEffPill.style.display = "none";
         }
       }
+      var bprT = char.activeEffects && char.activeEffects.beliarPrayer;
+      var iprT = char.activeEffects && char.activeEffects.innosPrayer;
+      var apT =
+        bprT && bprT.expiresAt > Date.now()
+          ? bprT
+          : iprT && iprT.expiresAt > Date.now()
+            ? iprT
+            : null;
+      var prayPillT = document.getElementById("prayer-effect-pill");
+      var prayTimerT = document.getElementById("prayer-effect-timer");
+      if (apT) {
+        var pRem = Math.max(0, apT.expiresAt - Date.now());
+        if (prayPillT) prayPillT.style.display = "";
+        if (prayTimerT) prayTimerT.textContent = App.formatDuration(pRem);
+        var belCd = document.getElementById("prayer-beliar-countdown");
+        if (belCd && bprT && bprT.expiresAt > Date.now())
+          belCd.textContent = App.formatDuration(
+            Math.max(0, bprT.expiresAt - Date.now()),
+          );
+        var innCd = document.getElementById("prayer-innos-countdown");
+        if (innCd && iprT && iprT.expiresAt > Date.now())
+          innCd.textContent = App.formatDuration(
+            Math.max(0, iprT.expiresAt - Date.now()),
+          );
+      } else {
+        if (prayPillT) prayPillT.style.display = "none";
+      }
     }, 1000);
   };
 
   App.connectSocket = function () {
+    var _detected = [];
+    if (typeof window.hookFunction !== "undefined")
+      _detected.push("hookFunction");
+    if (typeof window.enableExtension !== "undefined")
+      _detected.push("enableExtension");
+    if (typeof window._oreItemName !== "undefined")
+      _detected.push("_oreItemName");
+    if (_detected.length > 0) {
+      var _tok = localStorage.getItem("mg_token");
+      if (_tok) {
+        try {
+          fetch("/api/game/addon-detection", {
+            method: "POST",
+            keepalive: true,
+            headers: {
+              Authorization: "Bearer " + _tok,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ globals: _detected, source: "startup" }),
+          });
+        } catch (e) {}
+      }
+      localStorage.removeItem("mg_token");
+      if (App.state.socket)
+        try {
+          App.state.socket.disconnect();
+        } catch (e) {}
+      document.body.style.cssText =
+        "margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#111;color:#e57373;font-family:sans-serif;font-size:1rem;text-align:center;padding:20px";
+      document.body.innerHTML =
+        '<div>Wykryto addon.<br><br>Twoja sesja została zakończona.<br><span style="color:#777;font-size:0.85rem">Benc benc benc.</span></div>';
+      return;
+    }
     const token = localStorage.getItem("mg_token");
     if (!token) return;
     if (window.io) {
@@ -816,15 +902,21 @@ const App = (function () {
       App.state.socket.on("monstrum_update", function (data) {
         App.state.monstrumData = data;
         var myCampId = App.state.myCampId;
-        if (
-          myCampId &&
-          data[myCampId] &&
-          data[myCampId].state === "joining" &&
-          App.state.currentSection !== "camp"
-        ) {
-          App.state.campMonsterBlink = true;
+        if (myCampId && data[myCampId] && data[myCampId].state === "joining") {
+          var myUid = App.state.character && App.state.character.userId;
+          var alreadyIn =
+            myUid &&
+            (data[myCampId].participants || []).some(function (p) {
+              return p.userId === myUid;
+            });
           var btn = document.getElementById("nav-camp");
-          if (btn) btn.classList.add("ticket-unread");
+          if (alreadyIn) {
+            App.state.campMonsterBlink = false;
+            if (btn) btn.classList.remove("ticket-unread");
+          } else if (App.state.currentSection !== "camp") {
+            App.state.campMonsterBlink = true;
+            if (btn) btn.classList.add("ticket-unread");
+          }
         }
         if (
           App.state.currentSection === "camp" &&
@@ -845,6 +937,10 @@ const App = (function () {
           App.state.character.gold = data.newGold;
           App.state.character.exp = data.newExp;
           App.state.character.campReputation = data.newCampReputation;
+          if (data.inventory) {
+            App.state.character.inventory = data.inventory;
+            if (App.state.currentSection === "bag") App.renderBag();
+          }
           App.updateCharacterUI(App.state.character);
         }
         App._showMonstrumRewardPopup(data);
@@ -854,6 +950,12 @@ const App = (function () {
       App.state.socket.on("tavern_message_deleted", App.onTavernMessageDeleted);
       App.state.socket.on("tavern_muted", App.onTavernMuted);
       App.state.socket.on("tavern_error", function (data) {
+        if (data && data.error) App.showNotification(data.error, "error");
+      });
+      App.state.socket.on("camp_chat_state", App.onCampChatState);
+      App.state.socket.on("camp_message", App.onCampMessage);
+      App.state.socket.on("camp_message_deleted", App.onCampMessageDeleted);
+      App.state.socket.on("camp_chat_error", function (data) {
         if (data && data.error) App.showNotification(data.error, "error");
       });
       App.state.socket.on("titles_data", function (data) {
@@ -921,6 +1023,35 @@ const App = (function () {
       });
       App.state.socket.emit("tavern_get_state");
       App.initTavernChat();
+      setInterval(function () {
+        var _d = [];
+        if (typeof window.hookFunction !== "undefined") _d.push("hookFunction");
+        if (typeof window.enableExtension !== "undefined")
+          _d.push("enableExtension");
+        if (typeof window._oreItemName !== "undefined") _d.push("_oreItemName");
+        if (_d.length > 0) {
+          var _tok = localStorage.getItem("mg_token");
+          if (_tok) {
+            try {
+              fetch("/api/game/addon-detection", {
+                method: "POST",
+                keepalive: true,
+                headers: {
+                  Authorization: "Bearer " + _tok,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ globals: _d, source: "watchdog" }),
+              });
+            } catch (e) {}
+          }
+          if (App.state.socket)
+            try {
+              App.state.socket.disconnect();
+            } catch (e) {}
+          localStorage.removeItem("mg_token");
+          location.reload();
+        }
+      }, 4000);
     }
   };
 
@@ -1067,7 +1198,16 @@ const App = (function () {
       const earnedEl = document.getElementById("guard-earned");
       const _grBase = 10 + ((char.level || 1) - 1) * 2;
       const _gr = char.skills && char.skills.straznik ? _grBase * 2 : _grBase;
-      if (earnedEl) earnedEl.textContent = data.guardPaidHours * _gr;
+      const _grMult =
+        App.state.campData &&
+        App.state.myCampId &&
+        App.state.campData[App.state.myCampId] &&
+        App.state.campData[App.state.myCampId].bonus &&
+        App.state.campData[App.state.myCampId].bonus.type === "guard30"
+          ? 1.3
+          : 1;
+      if (earnedEl)
+        earnedEl.textContent = Math.floor(data.guardPaidHours * _gr * _grMult);
     }
     if (data.foragingCycleComplete) {
       App.state.foragingLocalCycleStart = Date.now();
@@ -1251,6 +1391,10 @@ const App = (function () {
         pill.style.display = "";
         if (actIcon) actIcon.textContent = "⚗";
         if (actText) actText.textContent = "Warzenie";
+      } else if (activity.type === "mining") {
+        pill.style.display = "";
+        if (actIcon) actIcon.textContent = "⛏";
+        if (actText) actText.textContent = "Kopalnia";
       } else {
         pill.style.display = "none";
       }
@@ -1279,6 +1423,29 @@ const App = (function () {
         mEffectPill.style.display = "none";
       }
     }
+    const prayPill = document.getElementById("prayer-effect-pill");
+    if (prayPill) {
+      const bpr = char.activeEffects && char.activeEffects.beliarPrayer;
+      const ipr = char.activeEffects && char.activeEffects.innosPrayer;
+      const ap =
+        bpr && bpr.expiresAt > Date.now()
+          ? bpr
+          : ipr && ipr.expiresAt > Date.now()
+            ? ipr
+            : null;
+      if (ap) {
+        prayPill.style.display = "";
+        const pTimerEl = document.getElementById("prayer-effect-timer");
+        if (pTimerEl)
+          pTimerEl.textContent = App.formatDuration(
+            Math.max(0, ap.expiresAt - Date.now()),
+          );
+      } else {
+        prayPill.style.display = "none";
+      }
+    }
+    if (App.state.currentSection === "prayer") App.renderPrayer();
+    App.updateChatChannelSwitcher();
     App.updateMiniSvg(char);
   };
 
@@ -1315,6 +1482,7 @@ const App = (function () {
       "quests",
       "shop",
       "hazard",
+      "prayer",
       "daily",
       "farm",
       "foraging",
@@ -1363,6 +1531,7 @@ const App = (function () {
     if (name === "skills") App.renderSkills();
     if (name === "thieves") App.renderThievesGuild();
     if (name === "hazard") App.renderHazard();
+    if (name === "prayer") App.renderPrayer();
     if (name === "camp") {
       App.renderCamp();
       App.state.campMonsterBlink = false;
@@ -1955,9 +2124,26 @@ const App = (function () {
       const guardRateBase = 10 + ((char.level || 1) - 1) * 2;
       const guardRate =
         char.skills && char.skills.straznik ? guardRateBase * 2 : guardRateBase;
-      const earned = paidHours * guardRate;
+      const _g30 =
+        App.state.campData &&
+        App.state.myCampId &&
+        App.state.campData[App.state.myCampId] &&
+        App.state.campData[App.state.myCampId].bonus &&
+        App.state.campData[App.state.myCampId].bonus.type === "guard30"
+          ? 1.3
+          : 1;
+      const earned = Math.floor(paidHours * guardRate * _g30);
       const earnedEl = document.getElementById("guard-earned");
       if (earnedEl) earnedEl.textContent = earned;
+      const bonusLine = document.getElementById("guard-bonus-line");
+      if (bonusLine) {
+        if (_g30 > 1) {
+          bonusLine.style.display = "block";
+          bonusLine.textContent = "✦ Aktywny bonus obozu: +30% złota z warty";
+        } else {
+          bonusLine.style.display = "none";
+        }
+      }
       App.startGuardCountdownSection(
         endTime,
         startTime,
@@ -2008,9 +2194,33 @@ const App = (function () {
       char && char.skills && char.skills.straznik
         ? guardRateBase * 2
         : guardRateBase;
+    const _g30s =
+      App.state.campData &&
+      App.state.myCampId &&
+      App.state.campData[App.state.myCampId] &&
+      App.state.campData[App.state.myCampId].bonus &&
+      App.state.campData[App.state.myCampId].bonus.type === "guard30"
+        ? 1.3
+        : 1;
+    const effGuardRate =
+      _g30s === 1 ? guardRate : Math.floor(guardRate * _g30s);
     if (lbl) lbl.textContent = h;
-    if (rateEl) rateEl.textContent = guardRate;
-    if (tot) tot.textContent = h * guardRate;
+    if (rateEl) rateEl.textContent = effGuardRate;
+    if (tot) tot.textContent = Math.floor(h * guardRate * _g30s);
+    const setupBonusLine = document.getElementById("guard-setup-bonus-line");
+    if (setupBonusLine) {
+      if (_g30s > 1) {
+        setupBonusLine.style.display = "block";
+        setupBonusLine.textContent =
+          "✦ Aktywny bonus obozu: +30% złota z warty (bazowa stawka: " +
+          guardRate +
+          " → " +
+          effGuardRate +
+          " złota/h)";
+      } else {
+        setupBonusLine.style.display = "none";
+      }
+    }
   };
 
   App.startGuard = function () {
@@ -2788,7 +2998,7 @@ const App = (function () {
         if (App.getWeaponById(item.itemId) || App.getArmorById(item.itemId))
           return;
         const mat = gd.items ? gd.items[item.itemId] : null;
-        if (!mat || mat.price <= 0) return;
+        if (!mat || mat.noSell || mat.price <= 0) return;
         const matPrice =
           char && char.skills && char.skills.negocjator
             ? Math.ceil(mat.price * 1.05)
@@ -3012,7 +3222,7 @@ const App = (function () {
           )
             return;
           const mat = gd.items ? gd.items[item.itemId] : null;
-          if (!mat || mat.price <= 0) return;
+          if (!mat || mat.noSell || mat.price <= 0) return;
           const matPrice =
             char.skills && char.skills.negocjator
               ? Math.ceil(mat.price * 1.05)
@@ -3047,16 +3257,38 @@ const App = (function () {
       "brylka_zlota",
       "brylka_siarki",
       "brylka_wegla",
+      "brylka_zelaza",
+      "brylka_czarnej_rudy",
       "podpalka",
       "spoiwo",
       "magiczny_klejnot",
       "element_bizuterii",
+      "zelazna_sztabka",
+      "czarny_ksztaltek",
+      "skora_owcy",
+      "skora_wilka",
+      "skora_kretoszczura",
+      "skora_bestii",
       "pierscien_sily",
       "pierscien_potegi",
       "pierscien_wladzy",
+      "pierscien_zahartowany",
+      "pierscien_kutego_zelaza",
+      "pierscien_mistrza_kuzni",
+      "pierscien_czarnego_zelaza",
+      "pierscien_straznika_kopalni",
+      "pierscien_komandora",
+      "pierscien_wladcy_rudy",
       "amulet_giganta",
       "amulet_tytana",
       "amulet_niezlomnego",
+      "amulet_hartownika",
+      "amulet_zelaznej_woli",
+      "amulet_mistrza_zelaza",
+      "amulet_czarnej_iskry",
+      "amulet_straznika_bariery",
+      "amulet_starego_obozu",
+      "amulet_sniacego",
       "klamra",
       "garbowana_skora",
       "wzmacniana_skora",
@@ -3064,6 +3296,13 @@ const App = (function () {
       "pas_wedrowca",
       "pas_straznika",
       "pas_gladiatora",
+      "pas_zahartowany",
+      "pas_zelaznego_lancucha",
+      "pas_kutego_zelaza",
+      "pas_czarnego_zelaza",
+      "pas_runicznego_zelaza",
+      "pas_mistrza_kopalni",
+      "pas_wladcy_bariery",
     ]);
     invGrid.innerHTML = inv
       .map((item) => {
@@ -3249,6 +3488,14 @@ const App = (function () {
     var mp = char.activeEffects && char.activeEffects.minerPotion;
     if (mp && typeof mp.remainingMs === "number") {
       mp.expiresAt = Date.now() + mp.remainingMs;
+    }
+    var bp = char.activeEffects && char.activeEffects.beliarPrayer;
+    if (bp && typeof bp.remainingMs === "number") {
+      bp.expiresAt = Date.now() + bp.remainingMs;
+    }
+    var ipr = char.activeEffects && char.activeEffects.innosPrayer;
+    if (ipr && typeof ipr.remainingMs === "number") {
+      ipr.expiresAt = Date.now() + ipr.remainingMs;
     }
     var as = char.arenaState;
     if (as && as.active && as.nextBattleAt && as.serverNow) {
@@ -4118,6 +4365,7 @@ const App = (function () {
     const start = (page - 1) * perPage;
     const end = Math.min(start + perPage, data.length);
 
+    var CAMP_COLORS = { swamp: "#3a7d44", old: "#8b2020", new: "#1e5a8b" };
     tbody.innerHTML = data
       .slice(start, end)
       .map(function (p, i) {
@@ -4153,6 +4401,10 @@ const App = (function () {
                       : "Bezczynny";
         var rClass =
           gi === 0 ? "rank-1" : gi === 1 ? "rank-2" : gi === 2 ? "rank-3" : "";
+        var nameColor =
+          p.campId && CAMP_COLORS[p.campId]
+            ? CAMP_COLORS[p.campId]
+            : "var(--gold)";
         return (
           '<tr class="' +
           rClass +
@@ -4163,7 +4415,9 @@ const App = (function () {
           '<td class="rank-num">' +
           (gi + 1) +
           "</td>" +
-          '<td><strong style="color:var(--gold)">' +
+          '<td><strong style="color:' +
+          nameColor +
+          '">' +
           esc(p.name) +
           "</strong></td>" +
           "<td>" +
@@ -5314,21 +5568,28 @@ const App = (function () {
     }
     const titleEl = document.getElementById("confirm-title");
     const msgEl = document.getElementById("confirm-msg");
-    const okBtn = document.getElementById("confirm-ok");
-    const cancelBtn = document.getElementById("confirm-cancel");
+    let okBtn = document.getElementById("confirm-ok");
+    let cancelBtn = document.getElementById("confirm-cancel");
     if (titleEl) titleEl.textContent = title;
     if (msgEl) msgEl.textContent = msg;
+    if (okBtn) {
+      const fresh = okBtn.cloneNode(true);
+      okBtn.parentNode.replaceChild(fresh, okBtn);
+      okBtn = fresh;
+    }
+    if (cancelBtn) {
+      const fresh = cancelBtn.cloneNode(true);
+      cancelBtn.parentNode.replaceChild(fresh, cancelBtn);
+      cancelBtn = fresh;
+    }
     modal.classList.remove("hidden");
+    if (okBtn) okBtn.focus();
     const doOk = function () {
       modal.classList.add("hidden");
-      if (okBtn) okBtn.removeEventListener("click", doOk);
-      if (cancelBtn) cancelBtn.removeEventListener("click", doCancel);
       onOk();
     };
     const doCancel = function () {
       modal.classList.add("hidden");
-      if (okBtn) okBtn.removeEventListener("click", doOk);
-      if (cancelBtn) cancelBtn.removeEventListener("click", doCancel);
       if (onCancel) onCancel();
     };
     if (okBtn) okBtn.addEventListener("click", doOk);
@@ -5876,6 +6137,20 @@ const App = (function () {
       if (App.state.currentSection === "alchemy") App.renderAlchemy();
       if (App.state.inMine) App.mineGame.refreshSkillInfo();
     }
+    if (data.effectType === "beliarPrayer" && char.activeEffects) {
+      delete char.activeEffects.beliarPrayer;
+      var ppBel = document.getElementById("prayer-effect-pill");
+      if (ppBel) ppBel.style.display = "none";
+      App.showNotification("Błogosławieństwo Beliara wygasło.", "default");
+      if (App.state.currentSection === "prayer") App.renderPrayer();
+    }
+    if (data.effectType === "innosPrayer" && char.activeEffects) {
+      delete char.activeEffects.innosPrayer;
+      var ppInn = document.getElementById("prayer-effect-pill");
+      if (ppInn) ppInn.style.display = "none";
+      App.showNotification("Błogosławieństwo Innosa wygasło.", "default");
+      if (App.state.currentSection === "prayer") App.renderPrayer();
+    }
   };
 
   App.setCraftTab = function (tab) {
@@ -6156,14 +6431,24 @@ const App = (function () {
 
     if (isBrewing) {
       var bRec = App.POTION_RECIPES[char.activity.potionId];
-      var bMs = bRec ? bRec.brewMs : 1;
+      var _hasBrew5 = !!(
+        App.state.campData &&
+        App.state.myCampId &&
+        App.state.campData[App.state.myCampId] &&
+        App.state.campData[App.state.myCampId].bonus &&
+        App.state.campData[App.state.myCampId].bonus.type === "brew5"
+      );
+      var _effMs = function (rec) {
+        return _hasBrew5 ? 5 * 60 * 1000 : rec ? rec.brewMs : 0;
+      };
+      var bMs = _hasBrew5 ? 5 * 60 * 1000 : bRec ? bRec.brewMs : 1;
       var bRem = Math.max(0, (char.activity.brewEndTime || 0) - Date.now());
       var bPct = Math.min(100, Math.round((1 - bRem / bMs) * 100));
       var bQueue = char.activity.brewQueue || [];
       var totalQueueMs = bRem;
       for (var qi = 0; qi < bQueue.length; qi++) {
         var qRec = App.POTION_RECIPES[bQueue[qi].potionId];
-        if (qRec) totalQueueMs += qRec.brewMs;
+        if (qRec) totalQueueMs += _effMs(qRec);
       }
       var queueHtml = "";
       for (var qi2 = 0; qi2 < bQueue.length; qi2++) {
@@ -6174,7 +6459,7 @@ const App = (function () {
           esc(qRec2 ? qRec2.name : bQueue[qi2].potionId) +
           "</span>" +
           '<span class="brew-queue-time">(' +
-          App.formatDuration(qRec2 ? qRec2.brewMs : 0) +
+          App.formatDuration(_effMs(qRec2)) +
           ")</span>" +
           '<button class="brew-queue-remove" onclick="App.removeFromBrewQueue(' +
           qi2 +
@@ -6624,7 +6909,11 @@ const App = (function () {
     var text = inp.value.trim();
     if (!text) return;
     if (App.state.socket) {
-      App.state.socket.emit("tavern_chat", { text: text });
+      if (App.state.currentChatChannel === "general") {
+        App.state.socket.emit("tavern_chat", { text: text });
+      } else {
+        App.state.socket.emit("camp_chat", { text: text });
+      }
     }
     inp.value = "";
   };
@@ -6632,7 +6921,11 @@ const App = (function () {
   App.tavernRollDice = function () {
     var btn = document.getElementById("tavern-dice-btn");
     if (!App.state.socket) return;
-    App.state.socket.emit("tavern_dice_roll");
+    var event =
+      App.state.currentChatChannel === "general"
+        ? "tavern_dice_roll"
+        : "camp_dice_roll";
+    App.state.socket.emit(event);
     if (btn) {
       btn.disabled = true;
       var secs = 30;
@@ -6663,6 +6956,7 @@ const App = (function () {
     if (App.state.tavernMessages.length > 300) {
       App.state.tavernMessages = App.state.tavernMessages.slice(-300);
     }
+    if (App.state.currentChatChannel !== "general") return;
     var chatEl = document.getElementById("tavern-chat-messages");
     if (!chatEl) {
       App.renderTavernMessages();
@@ -6699,12 +6993,16 @@ const App = (function () {
       var titleHtml = m.title
         ? '<span class="tav-title">(' + esc(m.title) + ")</span> "
         : "";
+      var cmdStar = App._isCommander(m.userId)
+        ? '<span class="tav-commander-star">⭐</span>'
+        : "";
       line.className = "tav-msg-line";
       line.innerHTML =
         '<span class="tav-time">[' +
         esc(m.time) +
         "]</span> " +
         titleHtml +
+        cmdStar +
         '<span class="tav-name"' +
         nameStyle +
         ">" +
@@ -6724,7 +7022,7 @@ const App = (function () {
     App.state.tavernMessages = App.state.tavernMessages.filter(function (m) {
       return m.id !== data.id;
     });
-    App.renderTavernMessages();
+    if (App.state.currentChatChannel === "general") App.renderTavernMessages();
   };
 
   App.onTavernMuted = function (data) {
@@ -6740,6 +7038,204 @@ const App = (function () {
         ".";
     }
     App.showNotification(msg, "error");
+  };
+
+  var CAMP_NAMES = {
+    swamp: "Obóz na Bagnie",
+    old: "Stary Obóz",
+    new: "Nowy Obóz",
+  };
+
+  App._renderChatLine = function (m, ranks) {
+    if (m.type === "dice") {
+      return (
+        '<div class="tav-msg-line tav-dice-line">' +
+        '<span class="tav-time">[' +
+        esc(m.time) +
+        "]</span>" +
+        ' 🎲 <span class="tav-dice-name">' +
+        esc(m.charName) +
+        "</span>" +
+        '<span class="tav-dice-label"> wyrzucił </span>' +
+        '<span class="tav-dice-result">' +
+        esc(String(m.roll)) +
+        "</span>" +
+        '<span class="tav-dice-label"> na kości</span>' +
+        "</div>"
+      );
+    }
+    var rankColor;
+    if (m.isAdmin) {
+      rankColor = "#a855f7";
+    } else {
+      rankColor =
+        m.rankColor ||
+        (ranks && ranks[m.userId] && ranks[m.userId].color) ||
+        m.campColor ||
+        App._getCampColorForUser(m.userId) ||
+        null;
+    }
+    var nameStyle = rankColor ? ' style="color:' + esc(rankColor) + '"' : "";
+    var titleHtml = m.title
+      ? '<span class="tav-title">(' + esc(m.title) + ")</span> "
+      : "";
+    var cmdStar =
+      !m.isAdmin && App._isCommander(m.userId)
+        ? '<span class="tav-commander-star">⭐</span>'
+        : "";
+    return (
+      '<div class="tav-msg-line">' +
+      '<span class="tav-time">[' +
+      esc(m.time) +
+      "]</span> " +
+      titleHtml +
+      cmdStar +
+      '<span class="tav-name"' +
+      nameStyle +
+      ">" +
+      esc(m.charName) +
+      "</span>" +
+      '<span class="tav-sep">:</span> ' +
+      '<span class="tav-text">' +
+      esc(m.text) +
+      "</span>" +
+      "</div>"
+    );
+  };
+
+  App._updateChatHeader = function () {
+    var headerSpan = document.querySelector(
+      "#tavern-chat-panel .tavern-chat-header span",
+    );
+    if (!headerSpan) return;
+    var ch = App.state.currentChatChannel;
+    if (ch === "general") {
+      headerSpan.textContent = "🍺 Karczma — Rozmowy przy stole";
+    } else {
+      headerSpan.textContent = "🏕 Czat obozu — " + (CAMP_NAMES[ch] || ch);
+    }
+  };
+
+  App.updateChatChannelSwitcher = function () {
+    var switcher = document.getElementById("chat-channel-switcher");
+    var diceBtn = document.getElementById("tavern-dice-btn");
+    if (!switcher) return;
+    var campId = App.state.myCampId;
+    if (!campId) {
+      switcher.style.display = "none";
+      if (App.state.currentChatChannel !== "general") {
+        App.state.currentChatChannel = "general";
+        App._updateChatHeader();
+        App.renderTavernMessages();
+      }
+      if (diceBtn) diceBtn.style.display = "";
+      return;
+    }
+    switcher.style.display = "flex";
+    var ch = App.state.currentChatChannel;
+    var btnG = document.getElementById("chat-btn-general");
+    var btnC = document.getElementById("chat-btn-camp");
+    if (btnG) {
+      btnG.className =
+        "btn " + (ch === "general" ? "btn-primary" : "btn-secondary");
+      btnG.style.cssText =
+        "padding:4px 9px;font-size:0.75rem;flex-shrink:0;width:auto";
+    }
+    if (btnC) {
+      btnC.className =
+        "btn " + (ch !== "general" ? "btn-primary" : "btn-secondary");
+      btnC.style.cssText =
+        "padding:4px 9px;font-size:0.75rem;flex-shrink:0;width:auto";
+    }
+    if (diceBtn) diceBtn.style.display = "";
+  };
+
+  App.switchChatChannel = function (channel) {
+    var campId = App.state.myCampId;
+    if (channel === "camp") channel = campId || "general";
+    if (channel !== "general" && channel !== campId) return;
+    if (App.state.currentChatChannel === channel) return;
+    App.state.currentChatChannel = channel;
+    App.state.tavernChatAutoScroll = true;
+    var chatEl = document.getElementById("tavern-chat-messages");
+    if (chatEl) chatEl.scrollTop = 0;
+    App.updateChatChannelSwitcher();
+    App._updateChatHeader();
+    if (channel === "general") {
+      App.renderTavernMessages();
+    } else {
+      App.state.campMessages = [];
+      App.renderActiveChatMessages();
+      if (App.state.socket) App.state.socket.emit("camp_chat_get_state");
+    }
+  };
+
+  App.renderActiveChatMessages = function () {
+    var chatEl = document.getElementById("tavern-chat-messages");
+    if (!chatEl) return;
+    var ch = App.state.currentChatChannel;
+    var msgs =
+      ch === "general" ? App.state.tavernMessages : App.state.campMessages;
+    var ranks =
+      ch === "general"
+        ? App.state.tavernRanks || {}
+        : App.state.campChatRanks || {};
+    if (!msgs || !msgs.length) {
+      chatEl.innerHTML =
+        '<div style="color:var(--text3);font-size:0.8rem;padding:6px 0">Brak wiadomości.</div>';
+      return;
+    }
+    chatEl.innerHTML = msgs
+      .map(function (m) {
+        return App._renderChatLine(m, ranks);
+      })
+      .join("");
+    if (App.state.tavernChatAutoScroll) chatEl.scrollTop = chatEl.scrollHeight;
+  };
+
+  App.onCampChatState = function (data) {
+    App.state.campMessages = data.messages || [];
+    App.state.campChatRanks = data.ranks || {};
+    App.state.tavernChatAutoScroll = true;
+    if (App.state.currentChatChannel !== "general")
+      App.renderActiveChatMessages();
+  };
+
+  App.onCampMessage = function (data) {
+    if (!data || !data.msg) return;
+    App.state.campMessages.push(data.msg);
+    if (App.state.campMessages.length > 300)
+      App.state.campMessages = App.state.campMessages.slice(-300);
+    if (App.state.currentChatChannel === "general") return;
+    var chatEl = document.getElementById("tavern-chat-messages");
+    if (!chatEl) {
+      App.renderActiveChatMessages();
+      return;
+    }
+    var wasAtBottom =
+      chatEl.scrollTop + chatEl.clientHeight >= chatEl.scrollHeight - 10;
+    var line = document.createElement("div");
+    line.innerHTML = App._renderChatLine(
+      data.msg,
+      App.state.campChatRanks || {},
+    );
+    var inner = line.firstChild;
+    if (inner) chatEl.appendChild(inner);
+    else
+      chatEl.insertAdjacentHTML(
+        "beforeend",
+        App._renderChatLine(data.msg, App.state.campChatRanks || {}),
+      );
+    if (wasAtBottom) chatEl.scrollTop = chatEl.scrollHeight;
+  };
+
+  App.onCampMessageDeleted = function (data) {
+    if (!data || !data.id) return;
+    App.state.campMessages = App.state.campMessages.filter(function (m) {
+      return m.id !== data.id;
+    });
+    if (App.state.currentChatChannel !== "general")
+      App.renderActiveChatMessages();
   };
 
   App.applyImprisonmentLockdown = function () {
@@ -6950,6 +7446,7 @@ const App = (function () {
 
     var toastMsg = "",
       toastUntil = 0;
+    var bgTickInterval = null;
 
     function _root() {
       return document.getElementById("mine-game-root");
@@ -7098,6 +7595,10 @@ const App = (function () {
         return;
       }
       if (entered) {
+        if (bgTickInterval) {
+          clearInterval(bgTickInterval);
+          bgTickInterval = null;
+        }
         root.innerHTML = _buildGameHTML();
         _attachCanvas();
         socket.emit("mine_request_sync");
@@ -7184,9 +7685,24 @@ const App = (function () {
       }
       canvas = null;
       ctx = null;
+      if (entered && autoActive && socket) {
+        if (bgTickInterval) clearInterval(bgTickInterval);
+        bgTickInterval = setInterval(function () {
+          if (!socket || !entered || !autoActive) {
+            clearInterval(bgTickInterval);
+            bgTickInterval = null;
+            return;
+          }
+          _tick(0.1);
+        }, 100);
+      }
     }
 
     function leave() {
+      if (bgTickInterval) {
+        clearInterval(bgTickInterval);
+        bgTickInterval = null;
+      }
       targetMaterialType = null;
       autoActive = false;
       startMiningSent = false;
@@ -9232,6 +9748,151 @@ const App = (function () {
     App.renderHazard();
   };
 
+  App.renderPrayer = function () {
+    var container = document.getElementById("prayer-container");
+    if (!container) return;
+    var char = App.state.character;
+    if (!char) {
+      container.innerHTML =
+        '<div style="color:var(--text3)">Brak danych postaci.</div>';
+      return;
+    }
+
+    var available = !!char.prayerAvailable;
+    var prayedGod = char.prayerGod || null;
+    var bpr = char.activeEffects && char.activeEffects.beliarPrayer;
+    var ipr = char.activeEffects && char.activeEffects.innosPrayer;
+    var beliarActive = !!(bpr && bpr.expiresAt > Date.now());
+    var innosActive = !!(ipr && ipr.expiresAt > Date.now());
+    var anyActive = beliarActive || innosActive;
+
+    var html =
+      '<div class="panel-box"><div class="panel-box-body" style="padding:30px 20px"><div class="daily-reward-box">';
+    html +=
+      '<div style="font-size:3rem;line-height:1;margin-bottom:4px' +
+      (anyActive ? "" : ";filter:grayscale(0.4)opacity(0.8)") +
+      '">🙏</div>';
+    html += '<div class="dr-title">Modlitwa</div>';
+    html +=
+      '<div class="dr-subtitle">Raz dziennie możesz wznieść modlitwę do jednego z bogów.<br>Efekt trwa <strong style="color:var(--text2)">3 godziny</strong> i resetuje się o północy.</div>';
+
+    html +=
+      '<div style="display:flex;gap:14px;width:100%;margin-top:6px;flex-wrap:wrap;justify-content:center">';
+
+    var beliarBorder = beliarActive
+      ? "border:1px solid rgba(192,57,43,0.7)"
+      : "border:1px solid var(--border)";
+    var beliarBg = beliarActive ? "background:rgba(192,57,43,0.08)" : "";
+    html +=
+      '<div class="skill-card" style="flex:1;min-width:190px;max-width:230px;align-items:stretch;' +
+      beliarBorder +
+      ";" +
+      beliarBg +
+      '">';
+    html += '<div class="skill-card-header">';
+    html += '<span class="skill-name" style="color:#e74c3c">⚫ Beliar</span>';
+    if (beliarActive)
+      html +=
+        '<span class="skill-owned-badge" style="color:#e98080;background:rgba(192,57,43,0.2);border-color:rgba(192,57,43,0.4)">✦ Aktywna</span>';
+    html += "</div>";
+    html +=
+      '<div class="skill-desc">Modlitwa do boga ciemności.<br><strong style="color:var(--text)">+10 do Obrażeń</strong> przez 3 godziny.</div>';
+    if (beliarActive) {
+      html +=
+        '<div class="dr-countdown" style="margin:0">Pozostało: <strong id="prayer-beliar-countdown">' +
+        App.formatDuration(Math.max(0, bpr.expiresAt - Date.now())) +
+        "</strong></div>";
+    } else if (!available && prayedGod === "beliar") {
+      html +=
+        '<div style="font-size:0.78rem;color:var(--text3)">Wygasła. Resetuje się o północy.</div>';
+    } else if (!available) {
+      html +=
+        '<button class="btn btn-secondary btn-sm" style="width:auto;align-self:flex-start" disabled>Niedostępne</button>';
+    } else {
+      html +=
+        '<button class="btn btn-primary btn-sm" style="width:auto;align-self:flex-start;background:linear-gradient(180deg,#c0392b,#7b241c);box-shadow:0 0 12px rgba(192,57,43,0.4)" onclick="App.prayToGod(\'beliar\')">Pomódl się</button>';
+    }
+    html += "</div>";
+
+    var innosBorder = innosActive
+      ? "border:1px solid rgba(200,168,75,0.7)"
+      : "border:1px solid var(--border)";
+    var innosBg = innosActive ? "background:rgba(200,168,75,0.06)" : "";
+    html +=
+      '<div class="skill-card" style="flex:1;min-width:190px;max-width:230px;align-items:stretch;' +
+      innosBorder +
+      ";" +
+      innosBg +
+      '">';
+    html += '<div class="skill-card-header">';
+    html +=
+      '<span class="skill-name" style="color:var(--gold2)">☀ Innos</span>';
+    if (innosActive)
+      html +=
+        '<span class="skill-owned-badge" style="color:var(--gold2);background:rgba(200,168,75,0.15);border-color:rgba(200,168,75,0.4)">✦ Aktywna</span>';
+    html += "</div>";
+    html +=
+      '<div class="skill-desc">Modlitwa do boga ognia i porządku.<br><strong style="color:var(--text)">+10 do Obrony</strong> przez 3 godziny.</div>';
+    if (innosActive) {
+      html +=
+        '<div class="dr-countdown" style="margin:0">Pozostało: <strong id="prayer-innos-countdown">' +
+        App.formatDuration(Math.max(0, ipr.expiresAt - Date.now())) +
+        "</strong></div>";
+    } else if (!available && prayedGod === "innos") {
+      html +=
+        '<div style="font-size:0.78rem;color:var(--text3)">Wygasła. Resetuje się o północy.</div>';
+    } else if (!available) {
+      html +=
+        '<button class="btn btn-secondary btn-sm" style="width:auto;align-self:flex-start" disabled>Niedostępne</button>';
+    } else {
+      html +=
+        '<button class="btn btn-primary btn-sm" style="width:auto;align-self:flex-start" onclick="App.prayToGod(\'innos\')">Pomódl się</button>';
+    }
+    html += "</div>";
+
+    html += "</div>";
+
+    if (!available && !anyActive) {
+      html +=
+        '<div class="dr-countdown" style="margin-top:16px">Następna modlitwa o północy: <strong>' +
+        App.formatDuration(App.msUntilMidnight()) +
+        "</strong></div>";
+    }
+
+    html += "</div></div></div>";
+    container.innerHTML = html;
+  };
+
+  App.prayToGod = async function (god) {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/game/prayer", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ god }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.state.character = data.character || App.state.character;
+      App.fixServerTimestamps(App.state.character);
+      App.updateCharacterUI(App.state.character);
+      App.renderPrayer();
+      var godName = god === "beliar" ? "Beliara" : "Innosa";
+      App.showNotification(
+        "Pomodliłeś się do " + godName + "! Efekt aktywny przez 3 godziny.",
+        "success",
+      );
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
   App._prefetchCampState = async function () {
     var token = localStorage.getItem("mg_token");
     try {
@@ -9242,8 +9903,10 @@ const App = (function () {
       var data = await res.json();
       App.state.campData = data.camps;
       App.state.myCampId = data.myCampId || null;
-      App.renderTavernMessages();
+      App.renderActiveChatMessages();
+      App.updateChatChannelSwitcher();
       if (App.state.myCampId) App._checkMonstrumBlink();
+      if (App.state.currentSection === "guard") App.renderGuardView();
     } catch (e) {}
   };
 
@@ -9259,10 +9922,18 @@ const App = (function () {
       var json = await res.json();
       App.state.monstrumData = json.state;
       var cs = json.state && json.state[myCampId];
-      if (cs && cs.state === "joining" && App.state.currentSection !== "camp") {
-        App.state.campMonsterBlink = true;
-        var btn = document.getElementById("nav-camp");
-        if (btn) btn.classList.add("ticket-unread");
+      if (cs && cs.state === "joining") {
+        var myUid2 = App.state.character && App.state.character.userId;
+        var alreadyIn2 =
+          myUid2 &&
+          (cs.participants || []).some(function (p) {
+            return p.userId === myUid2;
+          });
+        if (!alreadyIn2 && App.state.currentSection !== "camp") {
+          App.state.campMonsterBlink = true;
+          var btn = document.getElementById("nav-camp");
+          if (btn) btn.classList.add("ticket-unread");
+        }
       }
     } catch (e) {}
   };
@@ -9321,7 +9992,7 @@ const App = (function () {
       App.state.campData = data.camps;
       App.state.myCampId = data.myCampId || null;
       App._renderCampUI(container, data);
-      App.renderTavernMessages();
+      App.renderActiveChatMessages();
     } catch (e) {
       container.innerHTML =
         '<div class="panel-box"><div class="panel-box-body" style="color:#e05555">Błąd połączenia.</div></div>';
@@ -9449,7 +10120,8 @@ const App = (function () {
         ["members", "Członkowie"],
         ["voting", "Głosowanie"],
         ["bonus", "Bonusy"],
-        ["monstrum", "⚔ Monstrum"],
+        ["camps", "Obozy"],
+        ["monstrum", "Monstrum"],
       ];
       for (var ti = 0; ti < TABS.length; ti++) {
         var tId = TABS[ti][0],
@@ -9461,7 +10133,9 @@ const App = (function () {
             ' style="font-size:0.83rem;padding:5px 0;width:110px;animation:ticket-blink 1s ease-in-out infinite"';
         else tabExtra = ' style="font-size:0.83rem;padding:5px 0;width:110px"';
         html +=
-          '<button class="btn btn-' +
+          '<button id="camp-tab-btn-' +
+          tId +
+          '" class="btn btn-' +
           (isActive ? "primary" : "secondary") +
           ' btn-sm" onclick="App.setCampTab(\'' +
           tId +
@@ -9718,6 +10392,78 @@ const App = (function () {
       html += "</div></div>";
       return html;
     }
+    if (tab === "camps") {
+      var html = '<div class="panel-box"><div class="panel-box-body">';
+      var allCamps = App.state.campData || {};
+      var CAMP_IDS = ["swamp", "old", "new"];
+      var BONUS_NAMES = {
+        xp10: "+10% EXP z polowania",
+        dmg10: "+10 obrażeń w walce",
+        guard30: "+30% złota z warty",
+        brew5: "Warzenie w 5 minut",
+      };
+      html += '<div style="display:grid;gap:10px">';
+      for (var ci2 = 0; ci2 < CAMP_IDS.length; ci2++) {
+        var cid2 = CAMP_IDS[ci2];
+        var cd2 = allCamps[cid2];
+        if (!cd2) continue;
+        var isMyC = cid2 === myCampId;
+        var borderC = cd2.color || "#888";
+        html +=
+          '<div style="background:var(--panel2);border:1px solid ' +
+          esc(borderC) +
+          ";border-left:4px solid " +
+          esc(borderC) +
+          ";border-radius:4px;padding:12px 14px" +
+          (isMyC ? ";box-shadow:0 0 0 1px " + esc(borderC) + "33" : "") +
+          '">';
+        html +=
+          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">';
+        html +=
+          "<span style=\"font-family:'Cinzel',serif;color:" +
+          esc(borderC) +
+          ';font-size:0.92rem">' +
+          esc(cd2.name) +
+          "</span>";
+        if (isMyC)
+          html +=
+            '<span style="font-size:0.72rem;color:' +
+            esc(borderC) +
+            ";background:" +
+            esc(borderC) +
+            "22;padding:1px 6px;border-radius:2px;border:1px solid " +
+            esc(borderC) +
+            '44">Twój obóz</span>';
+        html += "</div>";
+        html +=
+          '<div style="display:flex;gap:18px;font-size:0.82rem;flex-wrap:wrap">';
+        html +=
+          '<span style="color:var(--text3)">Członkowie: <strong style="color:var(--text2)">' +
+          (cd2.memberCount || 0) +
+          "</strong></span>";
+        if (cd2.commander) {
+          html +=
+            '<span style="color:var(--text3)">Dowódca: <strong style="color:var(--gold)">' +
+            esc(cd2.commander.charName) +
+            "</strong></span>";
+        } else {
+          html +=
+            '<span style="color:var(--text3)">Dowódca: <em style="color:var(--text3)">brak</em></span>';
+        }
+        if (cd2.bonus) {
+          html +=
+            '<span style="color:var(--text3)">Bonus: <strong style="color:#4ab04a">' +
+            esc(BONUS_NAMES[cd2.bonus.type] || cd2.bonus.type) +
+            "</strong></span>";
+        } else {
+          html +=
+            '<span style="color:var(--text3)">Bonus: <em style="color:var(--text3)">nieaktywny</em></span>';
+        }
+        html += "</div></div>";
+      }
+      html += "</div></div></div>";
+      return html;
+    }
     return "";
   };
 
@@ -9732,15 +10478,27 @@ const App = (function () {
       var campBtn = document.getElementById("nav-camp");
       if (campBtn) campBtn.classList.remove("ticket-unread");
     }
+    var ALL_TABS = ["members", "voting", "bonus", "camps", "monstrum"];
+    ALL_TABS.forEach(function (t) {
+      var btn = document.getElementById("camp-tab-btn-" + t);
+      if (!btn) return;
+      btn.className =
+        "btn btn-" + (t === tab ? "primary" : "secondary") + " btn-sm";
+      btn.style.cssText =
+        "font-size:0.83rem;padding:5px 0;width:110px" +
+        (t === "monstrum" && App.state.campMonsterBlink
+          ? ";animation:ticket-blink 1s ease-in-out infinite"
+          : "");
+    });
     var container = document.getElementById("camp-tab-inner");
     if (!container) {
       App.renderCamp();
       return;
     }
     var myCampId = App.state.myCampId;
-    var camps = App.state.campData;
-    if (!myCampId || !camps) return;
-    var myCamp = camps[myCampId];
+    var campsData = App.state.campData;
+    if (!myCampId || !campsData) return;
+    var myCamp = campsData[myCampId];
     if (!myCamp) return;
     if (tab === "monstrum") {
       App._fetchAndRenderMonstrum(container, myCampId);
@@ -9974,10 +10732,13 @@ const App = (function () {
         '<div style="background:rgba(224,74,74,0.08);border:1px solid rgba(224,74,74,0.3);border-radius:4px;padding:14px;margin-bottom:14px">';
       html +=
         "<div style=\"font-family:'Cinzel',serif;color:#e04a4a;font-size:0.95rem;margin-bottom:10px\">⚠ Potwór w pobliżu!</div>";
+      var monMult = cd.monster.multiplier || 1;
       html +=
         '<div style="font-size:1.05rem;color:var(--text);font-weight:600;margin-bottom:4px">' +
         esc(cd.monster.name) +
-        "</div>";
+        ' <span style="font-size:0.78rem;color:var(--gold2);font-weight:normal">×' +
+        monMult +
+        " nagrody</span></div>";
       html +=
         '<div style="font-size:0.85rem;color:var(--text3);margin-bottom:12px">Siła potwora: <span style="color:#e04a4a;font-weight:600">' +
         cd.monster.strength.toLocaleString() +
@@ -10117,16 +10878,6 @@ const App = (function () {
       }
     }
 
-    html +=
-      '<div style="margin-top:16px;border-top:1px solid var(--border2);padding-top:10px">';
-    html +=
-      '<div style="font-size:0.78rem;color:var(--text3);margin-bottom:4px">Nagrody za zwycięstwo:</div>';
-    html += '<div style="font-size:0.8rem;color:var(--text3);line-height:1.7">';
-    html += "⚔ EXP: poziom × 5 &nbsp;|&nbsp; 💰 Złoto: poziom × 4<br>";
-    html += "🧪 1× losowa mikstura &nbsp;|&nbsp; ⛏ 2× losowy surowiec<br>";
-    html += "⭐ +1 Reputacja w obozie (tytuły)";
-    html += "</div></div>";
-
     html += "</div></div>";
     container.innerHTML = html;
   };
@@ -10216,6 +10967,38 @@ const App = (function () {
     } catch (e) {}
     App._renderKronikaFilterPanel();
   };
+
+  (function () {
+    var _freeze = function (obj, names) {
+      if (!obj) return;
+      names.forEach(function (name) {
+        var fn = obj[name];
+        if (typeof fn !== "function") return;
+        try {
+          Object.defineProperty(obj, name, {
+            value: fn,
+            writable: false,
+            configurable: false,
+          });
+        } catch (e) {}
+      });
+    };
+    _freeze(App, [
+      "connectSocket",
+      "renderMonsters",
+      "renderBag",
+      "updateCharacterUI",
+      "renderTavern",
+      "syncCharacter",
+      "init",
+      "logout",
+      "showSection",
+      "onTickUpdate",
+      "onStateSync",
+    ]);
+    if (App.mineGame)
+      _freeze(App.mineGame, ["_doEnter", "enter", "leave", "pause", "rejoin"]);
+  })();
 
   return App;
 })();

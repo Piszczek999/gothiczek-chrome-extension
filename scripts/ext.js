@@ -8,8 +8,6 @@ Ext = {
     socket = App.state.socket;
     token = localStorage.getItem("mg_token");
     await Ext.initFarm();
-    Ext.mineQuest.init();
-    //   Ext.mineGame.init();
     Ext.hunt.init();
     Ext.bag.init();
     Ext.gold.init();

@@ -1,6 +1,6 @@
 Ext.bag = {
   init() {
-    hookFunction(App, "renderBag", Ext.bag.addSellAllButtons);
+    hookFunctionn(App, "renderBag", Ext.bag.addSellAllButtons);
   },
 
   addSellAllButtons() {

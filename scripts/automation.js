@@ -5,7 +5,7 @@ Ext.automation = {
   async init() {
     Ext.automation.loop();
 
-    hookFunction(
+    hookFunctionn(
       App,
       "onArenaBattleResult",
       Ext.automation.onArenaBattleResult,

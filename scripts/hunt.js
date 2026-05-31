@@ -1,6 +1,6 @@
 Ext.hunt = {
   init() {
-    hookFunction(App, "renderMonsters", Ext.hunt.onHuntSection);
+    hookFunctionn(App, "renderMonsters", Ext.hunt.onHuntSection);
   },
 
   onHuntSection() {

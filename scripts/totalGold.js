@@ -1,6 +1,6 @@
 Ext.gold = {
   init() {
-    hookFunction(App, "updateCharacterUI", Ext.gold.updateTotalGold);
+    hookFunctionn(App, "updateCharacterUI", Ext.gold.updateTotalGold);
   },
 
   updateTotalGold() {

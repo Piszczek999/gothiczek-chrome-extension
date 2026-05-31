@@ -1,4 +1,4 @@
-function hookFunction(target, functionName, callback, options = {}) {
+function hookFunctionn(target, functionName, callback, options = {}) {
   const {
     before = false,
     preventDoublePatch = true,
@@ -42,7 +42,7 @@ function hookFunction(target, functionName, callback, options = {}) {
   tryPatch();
 }
 
-function _oreItemName(itemId) {
+function oreItemName(itemId) {
   var NAMES = {
     brylka_rudy: "Bryłka rudy",
     brylka_zlota: "Bryłka złota",
