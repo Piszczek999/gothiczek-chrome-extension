@@ -20,7 +20,7 @@ Ext.gold = {
     tooltip.id = "gold-sum-tooltip";
     tooltip.innerHTML = `
       💰 <b>${bagValue} zł</b> po sprzedaniu zawartości plecaka<br>
-      🧪 <b>${guardPotionsValue} zł</b> po wytworzeniu i użyciu mikstur wartownika
+      🧪 <b>${guardPotionsValue} zł</b> po wytworzeniu(${Ext.gold.getCraftablePotionsAmount()}) i użyciu(${Ext.gold.getGuardPotionsAmount()}) mikstur wartownika
     `;
     goldSumElement.appendChild(tooltip);
 
@@ -64,21 +64,12 @@ Ext.gold = {
 
   calculateGuardPotionsValue() {
     const char = App.state.character;
-    const potions =
-      char.inventory.find((i) => i.itemId === "mikstura_wartownika")
-        ?.quantity || 0;
-
+    const potions = Ext.gold.getGuardPotionsAmount();
     const recipe = App.POTION_RECIPES.mikstura_wartownika.recipe;
+
     if (!recipe) return 0;
 
-    const craftPotions = Math.min(
-      ...Object.keys(recipe).map((ingredient) =>
-        Math.floor(
-          (char.inventory.find((i) => i.itemId === ingredient)?.quantity ?? 0) /
-            recipe[ingredient],
-        ),
-      ),
-    );
+    const craftPotions = Ext.gold.getCraftablePotionsAmount();
     const guardRateBase = 10 + ((char.level || 1) - 1) * 2;
     const guardRate = char.skills?.straznik ? guardRateBase * 2 : guardRateBase;
     const _g30 =
@@ -91,5 +82,25 @@ Ext.gold = {
         : 1;
     const earned = Math.floor(4 * guardRate * _g30);
     return earned * (potions + craftPotions);
+  },
+
+  getGuardPotionsAmount() {
+    return (
+      App.state.character.inventory.find(
+        (i) => i.itemId === "mikstura_wartownika",
+      )?.quantity || 0
+    );
+  },
+
+  getCraftablePotionsAmount() {
+    const recipe = App.POTION_RECIPES.mikstura_wartownika.recipe;
+    return Math.min(
+      ...Object.keys(recipe).map((ingredient) =>
+        Math.floor(
+          (App.state.character.inventory.find((i) => i.itemId === ingredient)
+            ?.quantity || 0) / recipe[ingredient],
+        ),
+      ),
+    );
   },
 };

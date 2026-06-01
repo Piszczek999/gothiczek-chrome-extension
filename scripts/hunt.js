@@ -43,7 +43,10 @@ Ext.hunt = {
     const { drops } = App.state.gameData.monsters[monsterId];
     return drops.reduce((sum, drop) => {
       const item = App.state.gameData.items[drop.itemId];
-      return sum + item.price * drop.chance;
+      const itemPrice = App.state.character.skills?.negocjator
+        ? Math.ceil(item.price * 1.05)
+        : item.price;
+      return sum + itemPrice * drop.chance;
     }, 0);
   },
 

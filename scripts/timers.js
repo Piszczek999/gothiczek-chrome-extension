@@ -87,22 +87,16 @@ Ext.timers = {
   },
 
   async renderFarmTimer() {
-    if (!App.state.farmPlots) {
-      var res = await fetch("/api/game/farm", {
-        headers: { Authorization: "Bearer " + token },
-      });
-      if (!res.ok) return;
-      var data = await res.json();
-      App.state.farmPlots = data.plots;
-      App.state.farmFetchTime = Date.now();
+    const farmPlots = App.state.farmPlots;
+    if (App.state.farmOwned !== false && !farmPlots) {
+      await Ext.fetchFarm();
     }
 
     // Get shortest plant
     let shortestCd = Number.MAX_VALUE;
     let shortestPlot = null;
-    if (!App.state.farmPlots) return;
-    App.state.farmPlots
-      .filter((plot) => plot.state != "empty")
+    farmPlots
+      .filter((plot) => !["empty", "ready"].includes(plot.state))
       .forEach((plot) => {
         if (plot.remainingMs < shortestCd) {
           shortestCd = plot.remainingMs;
@@ -119,13 +113,17 @@ Ext.timers = {
     const hasEmptyPlot = App.state.farmPlots.some(
       (plot) => plot.state === "empty",
     );
+    const cooldownUntil =
+      (hasEmptyPlot && hasSeed) || farmPlots.some((p) => p.state === "ready")
+        ? 0
+        : shortestPlot.plantedAt + shortestPlot.growthDuration;
+
+    const totalDuration = shortestPlot?.growthDuration || 0;
 
     Ext.timers.renderTimer(
       "nav-farm",
-      hasEmptyPlot && hasSeed
-        ? 0
-        : shortestPlot.plantedAt + shortestPlot.growthDuration,
-      shortestPlot?.growthDuration,
+      cooldownUntil,
+      totalDuration,
       [
         { below: 5 * MINUTE, color: "yellow" }, // < 5 min  → yellow
         { below: HOUR, color: "orange" }, // < 1 hr   → orange

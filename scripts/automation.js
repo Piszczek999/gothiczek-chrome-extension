@@ -59,11 +59,16 @@ Ext.automation = {
 
   async autoFarm() {
     const farmPlots = App.state.farmPlots;
-    if (!farmPlots) return;
+    if (
+      App.state.farmOwned !== false &&
+      (!farmPlots ||
+        farmPlots.some((p) => p.growthDuration + p.plantedAt < Date.now()))
+    ) {
+      await Ext.fetchFarm();
+    }
 
     //auto harvest
-    if (farmPlots.filter((p) => p.state === "ready").length)
-      await App.harvestAll();
+    if (farmPlots.some((p) => p.state === "ready")) await App.harvestAll();
 
     // auto seed
     let seeds = App.state.character.inventory.filter(

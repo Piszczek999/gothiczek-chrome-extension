@@ -61,6 +61,7 @@ const App = (function () {
     campChatRanks: {},
     unreadGeneral: false,
     unreadCamp: false,
+    emojiList: [],
   };
 
   App.POTION_RECIPES = {
@@ -628,6 +629,7 @@ const App = (function () {
     App.updateCharacterUI(_char);
     App.connectSocket();
     App.music.init();
+    App.loadEmojis();
     App.showSection("hunt");
     if (App.state.rankInterval) clearInterval(App.state.rankInterval);
     App.state.rankInterval = setInterval(function () {
@@ -813,11 +815,15 @@ const App = (function () {
         setTimeout(() => App.logout(), data.silent ? 0 : 1500);
       });
       App.state.socket.on("robbery_notification", function (data) {
-        if (App.state.character)
+        if (App.state.character) {
           App.state.character.gold = Math.max(
             0,
             (App.state.character.gold || 0) - (data.gold || 1000),
           );
+          App.state.character.robberyProtectionUntil =
+            Date.now() + 5 * 60 * 60 * 1000;
+          App._updateActivityTimers();
+        }
         App.updateCharacterUI(App.state.character);
         App.showNotification(
           "Zostałeś okradziony przez " +
@@ -893,6 +899,7 @@ const App = (function () {
         ) {
           App._refreshMonstrumTab();
         }
+        App._updateActivityTimers();
       });
       App.state.socket.on("monstrum_monster_appeared", function (data) {
         if (App.state.myCampId && App.state.myCampId === data.campId) {
@@ -921,6 +928,7 @@ const App = (function () {
       App.state.socket.on("tavern_error", function (data) {
         if (data && data.error) App.showNotification(data.error, "error");
       });
+
       App.state.socket.on("camp_chat_state", App.onCampChatState);
       App.state.socket.on("camp_message", App.onCampMessage);
       App.state.socket.on("camp_message_deleted", App.onCampMessageDeleted);
@@ -1170,17 +1178,20 @@ const App = (function () {
       }
       if (App.state.currentSection === "foraging") App.renderForagingView();
     }
-    if (
-      (data.questReady === true || data.guardQuestReady === true) &&
-      App.state.currentSection === "quests"
-    ) {
-      App.renderQuests();
+    if (data.questReady === true || data.guardQuestReady === true) {
+      if (App.state.currentSection === "quests") {
+        App.renderQuests();
+      } else {
+        var _qBtn = document.getElementById("nav-quests");
+        if (_qBtn) _qBtn.classList.add("ticket-unread");
+      }
     }
     if (data.guardQuestProgress !== undefined && App.state.character) {
       App.state.character.guardQuestProgress = data.guardQuestProgress;
       if (App.state.currentSection === "quests")
         App.updateGuardQuestProgressUI();
     }
+    App._updateActivityTimers();
   };
 
   App.onStateSync = function (data) {
@@ -1234,8 +1245,10 @@ const App = (function () {
         }, 1000);
       }
     }
-    if (data.activeEffects !== undefined)
+    if (data.activeEffects !== undefined) {
       char.activeEffects = data.activeEffects;
+      if (App.state.currentSection === "hunt") App.renderMonsters();
+    }
     if (data.questProgress !== undefined)
       char.questProgress = data.questProgress;
     if (data.miningLevel !== undefined) char.miningLevel = data.miningLevel;
@@ -1450,13 +1463,20 @@ const App = (function () {
       App.renderActivityDisplay();
     }
     if (name === "guard") App.renderGuardView();
-    if (name === "quests") App.renderQuests();
+    if (name === "quests") {
+      App.renderQuests();
+      var _qBtn2 = document.getElementById("nav-quests");
+      if (_qBtn2) _qBtn2.classList.remove("ticket-unread");
+    }
     if (name === "shop") App.renderShop();
     if (name === "farm") App.renderFarm();
     if (name === "foraging") App.renderForagingView();
     if (name === "mine") {
       App.mineGame.enter();
       App.renderMineLootBtn();
+      var _mpb = document.getElementById("mine-potion-bar");
+      if (_mpb)
+        _mpb.innerHTML = App._renderPotionQuickBar(["mikstura_kopacza"]);
     }
     if (name === "crafting") App.renderCrafting();
     if (name === "alchemy") App.renderAlchemy();
@@ -1628,6 +1648,7 @@ const App = (function () {
       div.innerHTML =
         '<div class="activity-idle-text">Twoja postać odpoczywa w Khorinis.</div>';
     }
+    App._updateActivityTimers();
   };
 
   App.startRespawnCountdown = function () {
@@ -1905,6 +1926,39 @@ const App = (function () {
             '<span class="mon-stat"><span>' + dName + "</span></span>";
         });
       }
+      var _mDmg = (char && char.damage) || 1;
+      var _mHunter = !!(
+        char &&
+        char.activeEffects &&
+        char.activeEffects.hunterPotion &&
+        char.activeEffects.hunterPotion.expiresAt > Date.now()
+      );
+      var _mTropiciel = !!(char && char.skills && char.skills.tropiciel);
+      var _mEffDmg = _mHunter ? m.hp + 1 : _mDmg;
+      var _mTicksToKill = Math.ceil(m.hp / _mEffDmg);
+      var _mDeadTime = _mTropiciel ? 5500 : 7000;
+      var _mTimePerKill = _mTicksToKill * 1500 + _mDeadTime;
+      var _mXp10 = !!(
+        App.state.campData &&
+        App.state.myCampId &&
+        App.state.campData[App.state.myCampId] &&
+        App.state.campData[App.state.myCampId].bonus &&
+        App.state.campData[App.state.myCampId].bonus.type === "xp10"
+      );
+      var _mXpHr = Math.round(
+        (m.exp * (_mXp10 ? 1.1 : 1) * 3600000) / _mTimePerKill,
+      );
+      var _mGoldPerKill = 0;
+      var _dropItemsMap =
+        (App.state.gameData && App.state.gameData.items) || {};
+      if (m.drops) {
+        m.drops.forEach(function (d) {
+          var itm = _dropItemsMap[d.itemId];
+          if (itm && !itm.noSell && itm.price > 0)
+            _mGoldPerKill += d.chance * itm.price;
+        });
+      }
+      var _mGoldHr = Math.round((_mGoldPerKill * 3600000) / _mTimePerKill);
       card.innerHTML =
         App.getMonsterImg(m.id, false) +
         '<div class="mon-name">' +
@@ -1913,6 +1967,9 @@ const App = (function () {
         '<div class="mon-stats">' +
         '<span class="mon-stat exp-stat">EXP: <span>' +
         m.exp +
+        "</span></span>" +
+        '<span class="mon-stat exp-stat">EXP/h: <span>' +
+        _mXpHr.toLocaleString("pl") +
         "</span></span>" +
         '<span class="mon-stat hp-stat">Życie: <span>' +
         m.hp +
@@ -1923,6 +1980,9 @@ const App = (function () {
         '<span class="mon-stat">Wymagana Obrona: <span>' +
         (m.defenseReq || 0) +
         "</span></span>" +
+        '<span class="mon-stat">Szacowany zarobek: <span>' +
+        _mGoldHr.toLocaleString("pl") +
+        " złota/h</span></span>" +
         dropRangeBadge +
         "</div>" +
         lockBadge;
@@ -2084,6 +2144,11 @@ const App = (function () {
           bonusLine.style.display = "none";
         }
       }
+      const guardPotBar = document.getElementById("guard-potion-bar");
+      if (guardPotBar)
+        guardPotBar.innerHTML = App._renderPotionQuickBar([
+          "mikstura_wartownika",
+        ]);
       App.startGuardCountdownSection(
         endTime,
         startTime,
@@ -3205,10 +3270,7 @@ const App = (function () {
       "element_bizuterii",
       "zelazna_sztabka",
       "czarny_ksztaltek",
-      "skora_owcy",
-      "skora_wilka",
-      "skora_kretoszczura",
-      "skora_bestii",
+      "klamra",
       "pierscien_sily",
       "pierscien_potegi",
       "pierscien_wladzy",
@@ -3229,10 +3291,6 @@ const App = (function () {
       "amulet_straznika_bariery",
       "amulet_starego_obozu",
       "amulet_sniacego",
-      "klamra",
-      "garbowana_skora",
-      "wzmacniana_skora",
-      "twarda_skora",
       "pas_wedrowca",
       "pas_straznika",
       "pas_gladiatora",
@@ -4479,6 +4537,7 @@ const App = (function () {
     const start = (page - 1) * perPage;
     const end = Math.min(start + perPage, data.length);
 
+    var MINE_CAMP_COLORS = { swamp: "#3a7d44", old: "#8b2020", new: "#1e5a8b" };
     tbody.innerHTML = data
       .slice(start, end)
       .map(function (p, i) {
@@ -4486,6 +4545,10 @@ const App = (function () {
         var isMine = App.state.character && p.name === App.state.character.name;
         var rClass =
           gi === 0 ? "rank-1" : gi === 1 ? "rank-2" : gi === 2 ? "rank-3" : "";
+        var nameColor =
+          p.campId && MINE_CAMP_COLORS[p.campId]
+            ? MINE_CAMP_COLORS[p.campId]
+            : "var(--gold)";
         var actHtml = p.isInMine
           ? '<span class="activity-dot mine"></span>W kopalni'
           : '<span style="color:var(--text3)">Poza kopalnią</span>';
@@ -4499,7 +4562,9 @@ const App = (function () {
           '<td class="rank-num">' +
           (gi + 1) +
           "</td>" +
-          '<td><strong style="color:var(--gold)">' +
+          '<td><strong style="color:' +
+          nameColor +
+          '">' +
           esc(p.name) +
           "</strong></td>" +
           '<td><strong style="color:#e91e8c">' +
@@ -4606,6 +4671,11 @@ const App = (function () {
       tbody.innerHTML =
         '<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:16px">Nikt jeszcze nie walczył na arenie.</td></tr>';
     } else {
+      var ARENA_CAMP_COLORS = {
+        swamp: "#3a7d44",
+        old: "#8b2020",
+        new: "#1e5a8b",
+      };
       tbody.innerHTML = data
         .slice(start, end)
         .map(function (p, i) {
@@ -4619,6 +4689,10 @@ const App = (function () {
                 : gi === 2
                   ? "rank-3"
                   : "";
+          var arenaNameColor =
+            p.campId && ARENA_CAMP_COLORS[p.campId]
+              ? ARENA_CAMP_COLORS[p.campId]
+              : "var(--gold)";
           var actHtml = p.isInArena
             ? '<span class="activity-dot arena"></span>Na arenie'
             : '<span style="color:var(--text3)">Poza areną</span>';
@@ -4632,7 +4706,9 @@ const App = (function () {
             '<td class="rank-num">' +
             (gi + 1) +
             "</td>" +
-            '<td><strong style="color:var(--gold)">' +
+            '<td><strong style="color:' +
+            arenaNameColor +
+            '">' +
             esc(p.name) +
             "</strong></td>" +
             '<td style="color:#ff9a3c"><strong>#' +
@@ -5509,7 +5585,7 @@ const App = (function () {
     box.classList.remove("hidden");
   };
 
-  App.showConfirm = function (title, msg, onOk, onCancel) {
+  App.showConfirm = function (title, msg, onOk, onCancel, extraHtml) {
     const modal = document.getElementById("confirm-modal");
     if (!modal) {
       if (confirm(msg)) onOk();
@@ -5521,7 +5597,17 @@ const App = (function () {
     let okBtn = document.getElementById("confirm-ok");
     let cancelBtn = document.getElementById("confirm-cancel");
     if (titleEl) titleEl.textContent = title;
-    if (msgEl) msgEl.textContent = msg;
+    if (msgEl) {
+      msgEl.textContent = msg;
+      var _prevExtra = document.getElementById("confirm-extra");
+      if (_prevExtra) _prevExtra.remove();
+      if (extraHtml) {
+        var _extraDiv = document.createElement("div");
+        _extraDiv.id = "confirm-extra";
+        _extraDiv.innerHTML = extraHtml;
+        msgEl.after(_extraDiv);
+      }
+    }
     if (okBtn) {
       const fresh = okBtn.cloneNode(true);
       okBtn.parentNode.replaceChild(fresh, okBtn);
@@ -5546,7 +5632,7 @@ const App = (function () {
     if (cancelBtn) cancelBtn.addEventListener("click", doCancel);
   };
 
-  App.showConfirmAsync = function (title, msg) {
+  App.showConfirmAsync = function (title, msg, extraHtml) {
     return new Promise(function (resolve) {
       App.showConfirm(
         title,
@@ -5557,6 +5643,7 @@ const App = (function () {
         function () {
           resolve(false);
         },
+        extraHtml,
       );
     });
   };
@@ -5646,10 +5733,12 @@ const App = (function () {
     gridHtml += "</div>";
     if (readyCount >= 2) {
       gridHtml +=
-        '<div style="margin-top:10px;text-align:center"><button class="btn btn-primary btn-sm" onclick="App.harvestAll()">🌾 Zbierz wszystko (' +
+        '<div style="margin-top:10px;text-align:center"><button class="btn btn-primary btn-sm" onclick="App.harvestAll()" style="width:auto;margin-top:0">🌾 Zbierz wszystko (' +
         readyCount +
         ")</button></div>";
     }
+    var _farmPotBar = App._renderPotionQuickBar(["mikstura_wzrostu"]);
+    if (_farmPotBar) gridHtml += _farmPotBar;
     container.innerHTML = gridHtml;
   };
 
@@ -6653,6 +6742,7 @@ const App = (function () {
         App.renderBag();
         if (App.state.currentSection === "alchemy") App.renderAlchemy();
         if (App.state.currentSection === "farm") App.renderFarm();
+        if (App.state.currentSection === "hunt") App.renderMonsters();
       }
       var effect = data.effect || {};
       if (effect.type === "hunterPotion")
@@ -6679,6 +6769,301 @@ const App = (function () {
     } catch (e) {
       App.showNotification("Błąd połączenia", "error");
     }
+  };
+
+  App.usePotionFast = async function (potionId) {
+    var recipe = App.POTION_RECIPES[potionId];
+    if (!recipe) return;
+    var noConfirm = localStorage.getItem("mg_potionNoConfirm") === "true";
+    if (!noConfirm) {
+      var extraHtml =
+        '<label style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:0.82rem;color:var(--text3);cursor:pointer"><input type="checkbox" id="potion-no-confirm-cb"> Nie pytaj ponownie</label>';
+      var confirmed = await App.showConfirmAsync(
+        "Użyj mikstury",
+        "Czy na pewno chcesz użyć: " + recipe.name + "?",
+        extraHtml,
+      );
+      if (!confirmed) return;
+      var cb = document.getElementById("potion-no-confirm-cb");
+      if (cb && cb.checked) localStorage.setItem("mg_potionNoConfirm", "true");
+    }
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/game/alchemy/use-potion", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ potionId }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      if (data.character) {
+        App.state.character = data.character;
+        App.fixServerTimestamps(App.state.character);
+        App.updateCharacterUI(App.state.character);
+        App.renderBag();
+        if (App.state.currentSection === "alchemy") App.renderAlchemy();
+        if (App.state.currentSection === "farm") App.renderFarm();
+        if (App.state.currentSection === "hunt") {
+          App.renderActivityDisplay();
+          App.renderMonsters();
+        }
+        if (App.state.currentSection === "guard") App.renderGuardView();
+        var _mpbFast = document.getElementById("mine-potion-bar");
+        if (_mpbFast)
+          _mpbFast.innerHTML = App._renderPotionQuickBar(["mikstura_kopacza"]);
+        App._updateActivityTimers();
+      }
+      var effect = data.effect || {};
+      if (effect.type === "hunterPotion")
+        App.showNotification(
+          "Mikstura Łowcy aktywna! Pozostało: " +
+            App.formatDuration(Math.max(0, effect.expiresAt - Date.now())),
+          "levelup",
+        );
+      else if (effect.type === "guardPotion")
+        App.showNotification(
+          "Otrzymano " + effect.goldEarned + " złota za 4h warty!",
+          "success",
+        );
+      else if (effect.type === "growthPotion")
+        App.showNotification("Wszystkie zioła na działce dojrzały!", "success");
+      else if (effect.type === "minerPotion") {
+        App.showNotification(
+          "Mikstura Kopacza aktywna! Pozostało: " +
+            App.formatDuration(Math.max(0, effect.expiresAt - Date.now())),
+          "levelup",
+        );
+        if (App.state.inMine) App.mineGame.refreshSkillInfo();
+      }
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App._renderPotionQuickBar = function (potionIds) {
+    var char = App.state.character;
+    if (!char || !char.inventory) return "";
+    var html = "";
+    potionIds.forEach(function (potionId) {
+      var recipe = App.POTION_RECIPES[potionId];
+      if (!recipe) return;
+      var inInv = char.inventory.some(function (i) {
+        return i.itemId === potionId && (i.qty || i.quantity || 0) > 0;
+      });
+      if (!inInv) return;
+      var isActive =
+        recipe.effectType &&
+        char.activeEffects &&
+        char.activeEffects[recipe.effectType] &&
+        char.activeEffects[recipe.effectType].expiresAt &&
+        char.activeEffects[recipe.effectType].expiresAt > Date.now();
+      if (isActive) {
+        var rem = Math.max(
+          0,
+          char.activeEffects[recipe.effectType].expiresAt - Date.now(),
+        );
+        html +=
+          '<span style="display:inline-flex;align-items:center;gap:4px;background:rgba(74,176,74,0.12);border:1px solid rgba(74,176,74,0.25);border-radius:5px;padding:3px 8px;font-size:0.78rem;color:#4ab04a">✓ ' +
+          esc(recipe.name) +
+          ": " +
+          App.formatDuration(rem) +
+          "</span>";
+      } else {
+        html +=
+          '<button class="btn btn-xs btn-primary" onclick="App.usePotionFast(\'' +
+          potionId +
+          '\')" style="font-size:0.78rem;padding:3px 8px;width:auto;margin-top:0">⚗ Użyj ' +
+          esc(recipe.name) +
+          "</button>";
+      }
+    });
+    return html
+      ? '<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:6px 0;border-top:1px solid var(--border2);margin-top:8px">' +
+          html +
+          "</div>"
+      : "";
+  };
+
+  App._updateActivityTimers = function () {
+    var el = document.getElementById("activity-timers");
+    if (!el) return;
+    var char = App.state.character;
+    if (!char) {
+      el.innerHTML = "";
+      return;
+    }
+    var now = Date.now();
+    var chips = [];
+    var ae = char.activeEffects || {};
+    if (ae.hunterPotion && ae.hunterPotion.expiresAt > now) {
+      chips.push(
+        '<span class="activity-timer-chip">⚗ Łowca: ' +
+          App.formatDuration(ae.hunterPotion.expiresAt - now) +
+          "</span>",
+      );
+    }
+    if (ae.minerPotion && ae.minerPotion.expiresAt > now) {
+      chips.push(
+        '<span class="activity-timer-chip">⚗ Kopacz: ' +
+          App.formatDuration(ae.minerPotion.expiresAt - now) +
+          "</span>",
+      );
+    }
+    if (ae.innosPrayer && ae.innosPrayer.expiresAt > now) {
+      chips.push(
+        '<span class="activity-timer-chip">✝ Innos: ' +
+          App.formatDuration(ae.innosPrayer.expiresAt - now) +
+          "</span>",
+      );
+    }
+    if (ae.beliarPrayer && ae.beliarPrayer.expiresAt > now) {
+      chips.push(
+        '<span class="activity-timer-chip">☠ Beliar: ' +
+          App.formatDuration(ae.beliarPrayer.expiresAt - now) +
+          "</span>",
+      );
+    }
+    var arena = char.arenaState;
+    if (arena) {
+      if (arena.active) {
+        chips.push(
+          '<span class="activity-timer-chip">🏟 Arena: aktywna</span>',
+        );
+      } else if (arena.cooldownUntil && arena.cooldownUntil > now) {
+        chips.push(
+          '<span class="activity-timer-chip">🏟 Arena: ' +
+            App.formatDuration(arena.cooldownUntil - now) +
+            "</span>",
+        );
+      }
+    }
+    var act = char.activity || {};
+    if (act.type === "brewing" && act.brewEndTime && act.brewEndTime > now) {
+      var _bRec = App.POTION_RECIPES[act.potionId];
+      chips.push(
+        '<span class="activity-timer-chip">⚗ ' +
+          (_bRec ? _bRec.name : "Warzenie") +
+          ": " +
+          App.formatDuration(act.brewEndTime - now) +
+          "</span>",
+      );
+    }
+    if (act.type === "guard" && act.guardEndTime && act.guardEndTime > now) {
+      chips.push(
+        '<span class="activity-timer-chip">⚔ Warta: ' +
+          App.formatDuration(act.guardEndTime - now) +
+          "</span>",
+      );
+    }
+    if (act.type === "foraging" && App.state.foragingLocalCycleStart) {
+      var _fRem = Math.max(
+        0,
+        60000 - (now - App.state.foragingLocalCycleStart),
+      );
+      if (_fRem > 0)
+        chips.push(
+          '<span class="activity-timer-chip">🍃 Zbieractwo: ' +
+            App.formatDuration(_fRem) +
+            "</span>",
+        );
+    }
+    var _myCampId = App.state.myCampId;
+    if (
+      _myCampId &&
+      App.state.monstrumData &&
+      App.state.monstrumData[_myCampId]
+    ) {
+      var _mc = App.state.monstrumData[_myCampId];
+      if (_mc.state === "joining") {
+        chips.push(
+          '<span class="activity-timer-chip" style="color:#e8c85a">⚔ Monstrum w obozie!</span>',
+        );
+      } else if (
+        _mc.state === "idle" &&
+        _mc.nextSpawnAt &&
+        _mc.nextSpawnAt > now
+      ) {
+        chips.push(
+          '<span class="activity-timer-chip">🐉 Monstrum: ' +
+            App.formatDuration(_mc.nextSpawnAt - now) +
+            "</span>",
+        );
+      }
+    }
+    if (act.type === "hunting") {
+      var _inv = char.inventory || [];
+      var _hunterInInv = _inv.some(function (i) {
+        return i.itemId === "mikstura_lowcy" && (i.qty || i.quantity || 0) > 0;
+      });
+      if (
+        _hunterInInv &&
+        !(ae.hunterPotion && ae.hunterPotion.expiresAt > now)
+      ) {
+        chips.push(
+          '<button onclick="App.usePotionFast(\'mikstura_lowcy\')" class="activity-timer-chip" style="color:var(--gold);border-color:var(--gold);cursor:pointer;background:var(--panel2)">⚗ Użyj Miksturę Łowcy</button>',
+        );
+      }
+    }
+    if (char.skills && char.skills.kieszonkowiec) {
+      var _robUntil = char.robCooldownUntil || 0;
+      if (_robUntil > now) {
+        chips.push(
+          '<span class="activity-timer-chip">🎒 Kradzież: ' +
+            App.formatDuration(_robUntil - now) +
+            "</span>",
+        );
+      } else {
+        chips.push(
+          '<span class="activity-timer-chip" style="color:#4ab04a">🎒 Kradzież: gotowa!</span>',
+        );
+      }
+    }
+    if (char.skills && char.skills.otwieranie_zamkow) {
+      var _burgUntil = char.burglaryCooldownUntil || 0;
+      if (_burgUntil > now) {
+        chips.push(
+          '<span class="activity-timer-chip">🔑 Włamanie: ' +
+            App.formatDuration(_burgUntil - now) +
+            "</span>",
+        );
+      } else {
+        chips.push(
+          '<span class="activity-timer-chip" style="color:#4ab04a">🔑 Włamanie: gotowe!</span>',
+        );
+      }
+    }
+    if (char.skills && char.skills.nadzorca_kopalni) {
+      var _nadzorcaCd = 10 * 60 * 60 * 1000;
+      var _nadzorcaLast = char.lastMineLootAt || 0;
+      var _nadzorcaRem = Math.max(0, _nadzorcaCd - (now - _nadzorcaLast));
+      if (_nadzorcaRem > 0) {
+        chips.push(
+          '<span class="activity-timer-chip">⛏ Nadzorca: ' +
+            App.formatDuration(_nadzorcaRem) +
+            "</span>",
+        );
+      } else {
+        chips.push(
+          '<span class="activity-timer-chip" style="color:#4ab04a">⛏ Nadzorca: gotowy!</span>',
+        );
+      }
+    }
+    if (char.robberyProtectionUntil && char.robberyProtectionUntil > now) {
+      chips.push(
+        '<span class="activity-timer-chip" style="color:#4ab04a">🛡 Ochrona przed kradzieżą: ' +
+          App.formatDuration(char.robberyProtectionUntil - now) +
+          "</span>",
+      );
+    }
+    el.innerHTML = chips.length
+      ? '<div class="activity-timers-row">' + chips.join("") + "</div>"
+      : "";
   };
 
   document.addEventListener("DOMContentLoaded", function () {
@@ -6794,6 +7179,13 @@ const App = (function () {
     var ranks = App.state.tavernRanks || {};
     chatEl.innerHTML = msgs
       .map(function (m) {
+        if (m.type === "system") {
+          return (
+            '<div class="tav-msg-line"><span class="tav-text" style="color:var(--text3);font-style:italic">' +
+            esc(m.text) +
+            "</span></div>"
+          );
+        }
         if (m.type === "dice") {
           return (
             '<div class="tav-msg-line tav-dice-line">' +
@@ -6840,7 +7232,7 @@ const App = (function () {
           "</span>" +
           '<span class="tav-sep">:</span> ' +
           '<span class="tav-text">' +
-          esc(m.text) +
+          App._parseEmojis(esc(m.text)) +
           "</span>" +
           "</div>"
         );
@@ -6860,6 +7252,12 @@ const App = (function () {
     if (!inp) return;
     var text = inp.value.trim();
     if (!text) return;
+    if (text.charAt(0) === "/" && App.state.socket) {
+      var cmd = text.slice(1).trim().toLowerCase();
+      App.state.socket.emit("chat_command", { command: cmd });
+      inp.value = "";
+      return;
+    }
     if (App.state.socket) {
       if (App.state.currentChatChannel === "general") {
         App.state.socket.emit("tavern_chat", { text: text });
@@ -6923,7 +7321,13 @@ const App = (function () {
       chatEl.scrollTop + chatEl.clientHeight >= chatEl.scrollHeight - 10;
     var m = data.msg;
     var line = document.createElement("div");
-    if (m.type === "dice") {
+    if (m.type === "system") {
+      line.className = "tav-msg-line";
+      line.innerHTML =
+        '<span class="tav-text" style="color:var(--text3);font-style:italic">' +
+        esc(m.text) +
+        "</span>";
+    } else if (m.type === "dice") {
       line.className = "tav-msg-line tav-dice-line";
       line.innerHTML =
         '<span class="tav-time">[' +
@@ -6967,7 +7371,7 @@ const App = (function () {
         "</span>" +
         '<span class="tav-sep">:</span> ' +
         '<span class="tav-text">' +
-        esc(m.text) +
+        App._parseEmojis(esc(m.text)) +
         "</span>";
     }
     chatEl.appendChild(line);
@@ -7002,6 +7406,112 @@ const App = (function () {
     old: "Stary Obóz",
     new: "Nowy Obóz",
   };
+
+  App.loadEmojis = async function () {
+    try {
+      var r = await fetch("/api/emojis");
+      if (!r.ok) return;
+      var data = await r.json();
+      App.state.emojiList = Array.isArray(data)
+        ? data.filter(function (e) {
+            return (
+              /^[a-zA-Z0-9_-]{1,32}$/.test(e.name) &&
+              /^(gif|png|jpg|jpeg|webp)$/.test(e.ext)
+            );
+          })
+        : [];
+    } catch (e) {}
+  };
+
+  App._parseEmojis = function (escapedText) {
+    if (!App.state.emojiList || !App.state.emojiList.length) return escapedText;
+    return escapedText.replace(
+      /:([a-zA-Z0-9_-]{1,32}):/g,
+      function (match, name) {
+        var entry = App.state.emojiList.find(function (e) {
+          return e.name === name;
+        });
+        if (!entry) return match;
+        return (
+          '<img class="chat-emoji" src="/emoji/' +
+          entry.name +
+          "." +
+          entry.ext +
+          '" alt=":' +
+          name +
+          ':" title=":' +
+          name +
+          ':" loading="lazy">'
+        );
+      },
+    );
+  };
+
+  App.toggleEmojiPicker = function () {
+    var picker = document.getElementById("emoji-picker");
+    if (!picker) return;
+    var isHidden = picker.classList.contains("hidden");
+    if (isHidden) {
+      App.loadEmojis().then(function () {
+        App._buildEmojiPicker();
+        picker.classList.remove("hidden");
+      });
+    } else {
+      picker.classList.add("hidden");
+    }
+  };
+
+  App._buildEmojiPicker = function () {
+    var picker = document.getElementById("emoji-picker");
+    if (!picker) return;
+    var list = App.state.emojiList;
+    if (!list || !list.length) {
+      picker.innerHTML = '<span class="emoji-picker-empty">Brak emotek.</span>';
+      return;
+    }
+    picker.innerHTML = list
+      .map(function (e) {
+        return (
+          '<div class="emoji-picker-item" onclick="App.insertEmoji(\'' +
+          e.name +
+          '\')" title=":' +
+          e.name +
+          ':"><img src="/emoji/' +
+          e.name +
+          "." +
+          e.ext +
+          '" alt=":' +
+          e.name +
+          ':" loading="lazy"></div>'
+        );
+      })
+      .join("");
+  };
+
+  App.insertEmoji = function (name) {
+    if (!/^[a-zA-Z0-9_-]{1,32}$/.test(name)) return;
+    var inp = document.getElementById("tavern-msg-input");
+    if (!inp) return;
+    var val = inp.value;
+    var pos = inp.selectionStart || val.length;
+    var before = val.slice(0, pos);
+    var after = val.slice(pos);
+    var insert = ":" + name + ":";
+    inp.value = before + insert + after;
+    inp.focus();
+    var newPos = pos + insert.length;
+    inp.setSelectionRange(newPos, newPos);
+    document.getElementById("emoji-picker").classList.add("hidden");
+  };
+
+  document.addEventListener("click", function (e) {
+    var picker = document.getElementById("emoji-picker");
+    var toggleBtn = document.getElementById("emoji-toggle-btn");
+    if (!picker || picker.classList.contains("hidden")) return;
+    if (!picker.contains(e.target) && e.target !== toggleBtn) {
+      picker.classList.add("hidden");
+    }
+  });
 
   App._renderChatLine = function (m, ranks) {
     if (m.type === "dice") {
@@ -7054,7 +7564,7 @@ const App = (function () {
       "</span>" +
       '<span class="tav-sep">:</span> ' +
       '<span class="tav-text">' +
-      esc(m.text) +
+      App._parseEmojis(esc(m.text)) +
       "</span>" +
       "</div>"
     );
@@ -8942,11 +9452,22 @@ const App = (function () {
         if (!hasLockpick)
           targetsHtml += '<div class="thieves-targets-title">Wybierz cel</div>';
         targetsHtml += '<div class="thieves-targets">';
+        var ROB_CAMP_COLORS = {
+          swamp: "#3a7d44",
+          old: "#8b2020",
+          new: "#1e5a8b",
+        };
         targets.forEach(function (t) {
+          var robNameColor =
+            t.campId && ROB_CAMP_COLORS[t.campId]
+              ? ROB_CAMP_COLORS[t.campId]
+              : "var(--text)";
           targetsHtml +=
             '<div class="thieves-target-card">' +
             '<div class="thieves-target-info">' +
-            '<span class="thieves-target-name">⚔ ' +
+            '<span class="thieves-target-name" style="color:' +
+            robNameColor +
+            '">⚔ ' +
             esc(t.name) +
             "</span>" +
             '<span class="thieves-target-level">Poziom ' +
@@ -9222,6 +9743,7 @@ const App = (function () {
         App.state.character = data.character;
         App.fixServerTimestamps(App.state.character);
         App.updateCharacterUI(App.state.character);
+        App._updateActivityTimers();
       }
       App.renderThievesGuild();
       if (data.success) {
@@ -9285,10 +9807,13 @@ const App = (function () {
         }
         return;
       }
-      if (data.success) {
-        if (App.state.character && data.gold !== undefined)
-          App.state.character.gold = data.gold;
+      if (App.state.character) {
+        if (data.gold !== undefined) App.state.character.gold = data.gold;
+        App.state.character.robCooldownUntil = Date.now() + 3 * 60 * 60 * 1000;
         App.updateCharacterUI(App.state.character);
+        App._updateActivityTimers();
+      }
+      if (data.success) {
         App.showNotification(
           "Sukces! Okradłeś " + esc(data.robbedName) + " na 1000 złota!",
           "levelup",
@@ -9377,6 +9902,7 @@ const App = (function () {
       App.state.character = data.character;
       App.updateCharacterUI(data.character);
       App.renderMineLootBtn();
+      App._updateActivityTimers();
       App.showNotification(
         "Odebrano urobek: 10× ruda, węgiel, siarka, złoto!",
         "success",
@@ -9807,7 +10333,7 @@ const App = (function () {
         '<span class="skill-owned-badge" style="color:var(--gold2);background:rgba(200,168,75,0.15);border-color:rgba(200,168,75,0.4)">✦ Aktywna</span>';
     html += "</div>";
     html +=
-      '<div class="skill-desc">Modlitwa do boga ognia i porządku.<br><strong style="color:var(--text)">+10 do Obrony</strong> przez 3 godziny.</div>';
+      '<div class="skill-desc">Modlitwa do boga ognia i porządku.<br><strong style="color:var(--text)">+20 do Obrony</strong> przez 3 godziny.</div>';
     if (innosActive) {
       html +=
         '<div class="dr-countdown" style="margin:0">Pozostało: <strong id="prayer-innos-countdown">' +
@@ -10145,7 +10671,7 @@ const App = (function () {
         html +=
           '<table style="width:100%;border-collapse:collapse;font-size:0.85rem;table-layout:fixed">';
         html +=
-          '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"></colgroup>';
+          '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"><col style="width:48px"></colgroup>';
         html += "<thead><tr>";
         html +=
           '<th style="text-align:left;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">#</th>';
@@ -10155,6 +10681,8 @@ const App = (function () {
           '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Poz.</th>';
         html +=
           '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)" title="Reputacja zdobyta przez pokonywanie potworów obozu">Rep.</th>';
+        html +=
+          '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)" title="Atak + Obrona">Siła</th>';
         html += "</tr></thead>";
         html += "<tbody>";
         for (var i = 0; i < camp.members.length; i++) {
@@ -10187,6 +10715,10 @@ const App = (function () {
           html +=
             '<td style="padding:5px 6px;text-align:right;color:var(--text3);white-space:nowrap">' +
             esc(String(m.campReputation || 0)) +
+            "</td>";
+          html +=
+            '<td style="padding:5px 6px;text-align:right;color:var(--text2);white-space:nowrap">' +
+            esc(String(m.strength || 0)) +
             "</td>";
           html += "</tr>";
         }

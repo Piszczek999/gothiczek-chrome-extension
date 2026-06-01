@@ -19,12 +19,11 @@ Jeśli wtyczka przestanie działać prawidłowo, należy:
 # Co dodaje to rozszerzenie
 
 - Timery w menu
-- Automatyzacja areny, obozu i farmy
 - Pokazuje dodatkową statystykę w zakładnie `Polowanie`. Przy każdym potworze widnieją dwie nowe statystyki:
   - Exp/godzinę (biorąc pod uwagę aktualny damage postaci)
   - Średnią zł/godzinę za łupy z potwora
 - Możliwość sprzedaży wszystkich przedmiotów o danej nazwie (nowy przycisk w `Plecaku` w ekwipunku), odblokowanie możliwości sprzedaży skóry
-- Złoto, które widnieje na górze ekranu pokazuje również ile możemy mieć złota po sprzedaniu materiałów z polowania (fajne odkąd lepiej nie sprzedawać od razu, żeby złodzieje nas nie okradli)
+- Złoto, które widnieje na górze ekranu pokazuje również ile możemy mieć złota po sprzedaniu materiałów z polowania i użyciu mikstur wartownika (fajne odkąd lepiej nie sprzedawać od razu, żeby złodzieje nas nie okradli)
 
 # Kontakt
 
