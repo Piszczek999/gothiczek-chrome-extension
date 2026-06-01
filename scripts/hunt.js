@@ -36,7 +36,7 @@ Ext.hunt = {
 
   getHuntTime(monsterHp, characterDamage) {
     const base = Math.ceil(monsterHp / characterDamage) * 1.5;
-    return base + (App.state.character.skills.tropiciel ? 5 : 6.5);
+    return base + (App.state.character.skills.tropiciel ? 4.5 : 6);
   },
 
   getAvgGoldPerKill(monsterId) {

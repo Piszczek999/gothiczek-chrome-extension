@@ -5,28 +5,27 @@ Ext.automation = {
   async init() {
     Ext.automation.loop();
 
-    hookFunctionn(
-      App,
-      "onArenaBattleResult",
-      Ext.automation.onArenaBattleResult,
-    );
+    hookFunctionn(App, "onArenaFinished", Ext.automation.onArenaFinished);
   },
 
   async loop() {
     Ext.automation.autoArena();
     Ext.automation.autoCampBoss();
     Ext.automation.autoFarm();
+    Ext.automation.autoRob();
+    Ext.automation.autoBurglary();
+
     setTimeout(Ext.automation.loop, 5000);
   },
 
   async autoArena() {
     const arenaState = App.state.character.arenaState;
-    if (arenaState && arenaState.active) return;
+    if (!arenaState || arenaState.active) return;
 
     const activity = App.state.character.activity;
     if (activity?.type === "brewing") return;
 
-    if ((arenaState?.cooldownUntil || 0) < Date.now()) {
+    if ((arenaState.cooldownUntil || 0) < Date.now()) {
       Ext.automation.lastActivity =
         activity?.type || (App.state.inMine ? "mining" : "");
       if (Ext.automation.lastActivity === "hunting")
@@ -59,10 +58,11 @@ Ext.automation = {
 
   async autoFarm() {
     const farmPlots = App.state.farmPlots;
+    if (App.state.farmOwned === false) return;
+
     if (
-      App.state.farmOwned !== false &&
-      (!farmPlots ||
-        farmPlots.some((p) => p.growthDuration + p.plantedAt < Date.now()))
+      !farmPlots ||
+      farmPlots.some((p) => p.growthDuration + p.plantedAt < Date.now())
     ) {
       await Ext.fetchFarm();
     }
@@ -90,7 +90,34 @@ Ext.automation = {
     }
   },
 
-  onArenaBattleResult() {
+  async autoRob() {
+    if (!App.state.character.skills?.kieszonkowiec) return;
+
+    if (App.state.character.robCooldownUntil < Date.now()) {
+      const res = await fetch("/api/game/thieves-guild", {
+        headers: {
+          Authorization: "Bearer " + token,
+        },
+      });
+      const data = await res.json();
+
+      const targetId =
+        data.targets.find((t) => t.campId !== "new")?.userId ||
+        data.targets[0].userId;
+
+      await App._doRob(targetId, "targetName");
+    }
+  },
+
+  async autoBurglary() {
+    if (!App.state.character.skills?.otwieranie_zamkow) return;
+
+    if (App.state.character.burglaryCooldownUntil < Date.now()) {
+      await App._doBurglary();
+    }
+  },
+
+  onArenaFinished() {
     if (!Ext.automation.lastActivity) return;
     switch (Ext.automation.lastActivity) {
       case "foraging":

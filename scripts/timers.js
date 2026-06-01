@@ -14,6 +14,7 @@ Ext.timers = {
     Ext.timers.renderFarmTimer();
     Ext.timers.renderBrewingTimer();
     Ext.timers.renderCampTimer();
+    Ext.timers.renderThieveGuildTimer();
   },
 
   renderArenaTimer() {
@@ -88,48 +89,89 @@ Ext.timers = {
 
   async renderFarmTimer() {
     const farmPlots = App.state.farmPlots;
-    if (App.state.farmOwned !== false && !farmPlots) {
+    if (App.state.farmOwned === false) return;
+
+    if (
+      !farmPlots ||
+      farmPlots.some((p) => p.growthDuration + p.plantedAt < Date.now())
+    ) {
       await Ext.fetchFarm();
     }
 
-    // Get shortest plant
-    let shortestCd = Number.MAX_VALUE;
-    let shortestPlot = null;
-    farmPlots
-      .filter((plot) => !["empty", "ready"].includes(plot.state))
-      .forEach((plot) => {
+    let cooldownUntil = 0;
+    let duration = 0;
+
+    const hasSeed = App.state.character.inventory.some((item) =>
+      Object.keys(App.SEED_DEFINITIONS).includes(item.itemId),
+    );
+    const hasEmptyPlot = App.state.farmPlots.some(
+      (plot) => plot.state === "empty",
+    );
+
+    if (hasSeed && hasEmptyPlot) {
+      cooldownUntil = 0;
+      duration = 0;
+    } else if (farmPlots.some((p) => p.state === "ready")) {
+      cooldownUntil = 0;
+      duration = 0;
+    } else if (farmPlots.some((p) => p.state === "growing")) {
+      const growingPlots = farmPlots.filter((p) => p.state === "growing");
+      let shortestCd = growingPlots[0].remainingMs;
+      let shortestPlot = growingPlots[0];
+      growingPlots.forEach((plot) => {
         if (plot.remainingMs < shortestCd) {
           shortestCd = plot.remainingMs;
           shortestPlot = plot;
         }
       });
-
-    // Check if has any plant in inventory
-    const hasSeed = App.state.character.inventory.some((item) =>
-      Object.keys(App.SEED_DEFINITIONS).includes(item.itemId),
-    );
-
-    // Check if any plot is empty
-    const hasEmptyPlot = App.state.farmPlots.some(
-      (plot) => plot.state === "empty",
-    );
-    const cooldownUntil =
-      (hasEmptyPlot && hasSeed) || farmPlots.some((p) => p.state === "ready")
-        ? 0
-        : shortestPlot.plantedAt + shortestPlot.growthDuration;
-
-    const totalDuration = shortestPlot?.growthDuration || 0;
+      cooldownUntil = shortestPlot.plantedAt + shortestPlot.growthDuration;
+      duration = shortestPlot.growthDuration || 0;
+    }
 
     Ext.timers.renderTimer(
       "nav-farm",
       cooldownUntil,
-      totalDuration,
+      duration,
       [
         { below: 5 * MINUTE, color: "yellow" }, // < 5 min  → yellow
         { below: HOUR, color: "orange" }, // < 1 hr   → orange
         { color: "orangered" }, // default  → red
       ],
       !hasSeed,
+    );
+  },
+
+  async renderThieveGuildTimer() {
+    let shortestCd = Number.MAX_VALUE;
+    let duration = 0;
+    let kieszonkowiec = App.state.character.skills?.kieszonkowiec;
+    let otwieranieZamkow = App.state.character.skills?.otwieranie_zamkow;
+
+    if (!kieszonkowiec && !otwieranieZamkow) return;
+
+    if (kieszonkowiec) {
+      shortestCd = App.state.character.robCooldownUntil;
+      duration = 3 * HOUR;
+    }
+
+    if (otwieranieZamkow) {
+      const cd = App.state.character.burglaryCooldownUntil;
+      if (cd < shortestCd) {
+        shortestCd = cd;
+        duration = 5 * HOUR;
+      }
+    }
+
+    Ext.timers.renderTimer(
+      "nav-thieves",
+      shortestCd,
+      duration,
+      [
+        { below: 5 * MINUTE, color: "yellow" }, // < 5 min  → yellow
+        { below: 30 * MINUTE, color: "orange" }, // < 1 hr   → orange
+        { color: "orangered" }, // default  → red
+      ],
+      false,
     );
   },
 

@@ -630,6 +630,7 @@ const App = (function () {
     App.connectSocket();
     App.music.init();
     App.loadEmojis();
+    App._checkNewsUnread();
     App.showSection("hunt");
     if (App.state.rankInterval) clearInterval(App.state.rankInterval);
     App.state.rankInterval = setInterval(function () {
@@ -789,9 +790,24 @@ const App = (function () {
           innCd.textContent = App.formatDuration(
             Math.max(0, iprT.expiresAt - Date.now()),
           );
+        App.state._prayerWasActive = true;
       } else {
         if (prayPillT) prayPillT.style.display = "none";
+        if (App.state._prayerWasActive) {
+          App.state._prayerWasActive = false;
+          if (bprT && bprT.expiresAt <= Date.now()) {
+            char.damage = Math.max(1, (char.damage || 1) - 10);
+            delete char.activeEffects.beliarPrayer;
+          }
+          if (iprT && iprT.expiresAt <= Date.now()) {
+            char.defense = Math.max(0, (char.defense || 0) - 20);
+            delete char.activeEffects.innosPrayer;
+          }
+          if (App.state.currentSection === "bag") App.renderBag();
+          if (App.state.currentSection === "hunt") App.renderMonsters();
+        }
       }
+      App._updateActivityTimers();
     }, 1000);
   };
 
@@ -863,6 +879,13 @@ const App = (function () {
       });
       App.state.socket.on("admin_banner", function (data) {
         App.renderAdminBanner(data);
+      });
+      App.state.socket.on("news_updated", function (data) {
+        var seen = parseInt(localStorage.getItem("mg_news_seen") || "0", 10);
+        if (data && data.updatedAt && data.updatedAt > seen) {
+          var btn = document.getElementById("nav-news");
+          if (btn) btn.classList.add("ticket-unread");
+        }
       });
       App.state.socket.on("force_reload", function () {
         location.reload();
@@ -1633,7 +1656,7 @@ const App = (function () {
     } else if (activity.type === "mining") {
       var mineDispNames = {
         main: "głównej kopalni Khorinis",
-        shaft: "bocznego szybu kopalni",
+        shaft: "bocznym szybie kopalni",
         bottom: "dna kopalni",
       };
       var mineDisp = mineDispNames[activity.mineType] || "kopalni Khorinis";
@@ -5298,7 +5321,25 @@ const App = (function () {
       } else if (dateEl) {
         dateEl.textContent = "";
       }
+      if (data.updatedAt)
+        localStorage.setItem("mg_news_seen", String(data.updatedAt));
+      var btn = document.getElementById("nav-news");
+      if (btn) btn.classList.remove("ticket-unread");
       modal.classList.remove("hidden");
+    } catch (e) {}
+  };
+
+  App._checkNewsUnread = async function () {
+    try {
+      var res = await fetch("/api/game/news");
+      if (!res.ok) return;
+      var data = await res.json();
+      if (!data.updatedAt) return;
+      var seen = parseInt(localStorage.getItem("mg_news_seen") || "0", 10);
+      if (data.updatedAt > seen) {
+        var btn = document.getElementById("nav-news");
+        if (btn) btn.classList.add("ticket-unread");
+      }
     } catch (e) {}
   };
 
@@ -6592,11 +6633,21 @@ const App = (function () {
         ? "Kolejka pełna"
         : "Dodaj do kolejki"
       : "Uwarz";
+    var _alcInvCount = (char.inventory || []).reduce(function (s, i) {
+      return s + (i.itemId === potionId ? i.quantity || i.qty || 0 : 0);
+    }, 0);
+    var _alcCountHtml =
+      _alcInvCount > 0
+        ? '<span style="color:var(--text3);font-size:0.78rem;margin-left:5px">(masz ' +
+          _alcInvCount +
+          " szt.)</span>"
+        : "";
     return (
       '<div class="alchemy-recipe-card">' +
       '<div class="alchemy-recipe-header">' +
       '<div class="alchemy-recipe-name">' +
       esc(recipe.name) +
+      _alcCountHtml +
       "</div>" +
       '<div class="alchemy-recipe-time">⏳ ' +
       App.formatDuration(recipe.brewMs) +
@@ -6713,13 +6764,21 @@ const App = (function () {
   App.usePotion = async function (potionId) {
     var recipe = App.POTION_RECIPES[potionId];
     if (!recipe) return;
-    if (
-      !(await App.showConfirmAsync(
-        "Użyj mikstury",
-        "Czy na pewno chcesz użyć: " + recipe.name + "?",
-      ))
-    )
-      return;
+    var noConfirm = localStorage.getItem("mg_potionNoConfirm") === "true";
+    if (!noConfirm) {
+      var extraHtml =
+        '<label style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:0.82rem;color:var(--text3);cursor:pointer"><input type="checkbox" id="potion-no-confirm-cb"> Nie pytaj ponownie</label>';
+      if (
+        !(await App.showConfirmAsync(
+          "Użyj mikstury",
+          "Czy na pewno chcesz użyć: " + recipe.name + "?",
+          extraHtml,
+        ))
+      )
+        return;
+      var cb = document.getElementById("potion-no-confirm-cb");
+      if (cb && cb.checked) localStorage.setItem("mg_potionNoConfirm", "true");
+    }
     var token = localStorage.getItem("mg_token");
     try {
       var res = await fetch("/api/game/alchemy/use-potion", {
