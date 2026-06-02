@@ -5,7 +5,7 @@ Ext.automation = {
   async init() {
     Ext.automation.loop();
 
-    hookFunctionn(App, "onArenaFinished", Ext.automation.onArenaFinished);
+    socket.on("arena_finished", Ext.automation.onArenaFinished);
   },
 
   async loop() {
@@ -38,6 +38,7 @@ Ext.automation = {
       const data = await res.json();
 
       App.state.character.arenaState = data.arenaState;
+      App.state.character.arenaState.active = true;
       App.state.character.activity = { type: null };
 
       App.renderActivityDisplay();

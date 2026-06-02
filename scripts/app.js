@@ -24,6 +24,7 @@ const App = (function () {
     farmFetchTime: null,
     selectedSeedPlotIndex: null,
     foragingLocalCycleStart: null,
+    foragingRecentDrops: [],
     monsterDying: false,
     xardasLineIndex: 0,
     xardasTyping: false,
@@ -101,7 +102,121 @@ const App = (function () {
       effectDurationMs: 20 * 60 * 1000,
       effectType: "minerPotion",
     },
+    wywar_zielarza: {
+      name: "Wywar Zielarza",
+      brewMs: 25 * 60 * 1000,
+      recipe: { cienistrawa: 2, ziele_lecznicze: 3 },
+      description:
+        "Starożytny przepis zapisany przez zielarzy Khorinis. Przez godzinę podwaja szansę znalezienia rzadkich roślin podczas zbieractwa.",
+      effectDurationMs: 60 * 60 * 1000,
+      effectType: "foragingPotion",
+    },
+    wywar_pogromcy: {
+      name: "Wywar Pogromcy",
+      brewMs: 10 * 60 * 1000,
+      recipe: { ziele_lecznicze: 7 },
+      description:
+        "Tajemna mikstura dawnych pogromców potworów. Przez godzinę zwiększa łączną siłę bojową o 100 punktów podczas walki z monstrum.",
+      effectDurationMs: 60 * 60 * 1000,
+      effectType: "monsterSlayerPotion",
+    },
   };
+
+  App.FORAGING_AREAS = [
+    {
+      id: "okolice",
+      name: "Okolice Khorinis",
+      description:
+        "Łąki i zarośla tuż za murami miasta. Dobre miejsce dla początkujących — jagody i zioła lecznicze rosną tu niemal wszędzie.",
+      levelReq: 1,
+      cycleDurationMs: 60000,
+      xpPerCycle: 1,
+      drops: [
+        { itemId: "jagoda", chance: 0.2 },
+        { itemId: "ziele_lecznicze", chance: 0.15 },
+        { itemId: "mech_lesny", chance: 0.1 },
+        { itemId: "nasiona_jagod", chance: 0.08, rare: true },
+      ],
+    },
+    {
+      id: "las",
+      name: "Mroczny Las",
+      description:
+        "Gęsty las na południe od Khorinis. Bagienne zioła i jadowite jagody — więcej wartości dla tych, którzy znają leśne ścieżki.",
+      levelReq: 2,
+      cycleDurationMs: 75000,
+      xpPerCycle: 2,
+      drops: [
+        { itemId: "bagienne_ziele", chance: 0.18 },
+        { itemId: "jadowita_jagoda", chance: 0.12 },
+        { itemId: "korzenie_lecznicze", chance: 0.12 },
+        { itemId: "nasiona_bagiennego_ziela", chance: 0.07, rare: true },
+      ],
+    },
+    {
+      id: "bagna",
+      name: "Bagna za Obozem",
+      description:
+        "Rozległe mokradła za Obozem na Bagnie. Torfowce i bagienne kwiaty rosną tu w obfitości — jeśli umiesz je znaleźć.",
+      levelReq: 4,
+      cycleDurationMs: 100000,
+      xpPerCycle: 4,
+      drops: [
+        { itemId: "bagienne_ziele", chance: 0.15 },
+        { itemId: "torfowiec", chance: 0.14 },
+        { itemId: "czarne_ziele", chance: 0.12 },
+        { itemId: "bagienne_kwiaty", chance: 0.09, rare: true },
+        { itemId: "nasiona_bagiennego_ziela", chance: 0.08, rare: true },
+      ],
+    },
+    {
+      id: "gory",
+      name: "Górskie Zbocza",
+      description:
+        "Strome zbocza na północ od Khorinis. Górska lawenda i gorzkie korzenie — trudne do zdobycia, niezwykle wartościowe dla alchemika.",
+      levelReq: 6,
+      cycleDurationMs: 130000,
+      xpPerCycle: 6,
+      drops: [
+        { itemId: "korzenie_gorcze", chance: 0.15 },
+        { itemId: "czarne_ziele", chance: 0.13 },
+        { itemId: "gorska_lawenda", chance: 0.1, rare: true },
+        { itemId: "nasiona_czarnego_ziela", chance: 0.07, rare: true },
+      ],
+    },
+    {
+      id: "dolina",
+      name: "Dolina Mgieł",
+      description:
+        "Tajemnicza dolina spowijana wieczną mgłą, znana tylko starym zielarzom. Rośnie tu cienistrawa — jedyny składnik Wywaru Zielarza.",
+      levelReq: 8,
+      cycleDurationMs: 160000,
+      xpPerCycle: 8,
+      drops: [
+        { itemId: "czarne_ziele", chance: 0.14 },
+        { itemId: "korzenie_lecznicze", chance: 0.1 },
+        { itemId: "mglista_ros", chance: 0.09, rare: true },
+        { itemId: "cienistrawa", chance: 0.1, rare: true },
+      ],
+    },
+  ];
+
+  App.FORAGING_XP_TABLE = [
+    0, 1000, 1500, 3000, 6000, 7000, 10000, 15000, 30000, 45000,
+  ];
+  App.FORAGING_LEVEL_NAMES = [
+    "",
+    "Zbieracz",
+    "Znawca Ziół",
+    "Tropiciel Roślin",
+    "Zielarz",
+    "Starszy Zielarz",
+    "Mistrz Ziół",
+    "Wielki Zielarz",
+    "Arcymistrz Zbieractwa",
+    "Legendarny Zielarz",
+    "Bóg Zielarstwa",
+  ];
 
   App.SEED_DEFINITIONS = {
     nasiona_jagod: {
@@ -623,8 +738,12 @@ const App = (function () {
       _char.activity.type === "foraging" &&
       _char.activity.remainingMs !== undefined
     ) {
+      var _fArea =
+        App.FORAGING_AREAS.find(function (a) {
+          return a.id === _char.activity.areaId;
+        }) || App.FORAGING_AREAS[0];
       App.state.foragingLocalCycleStart =
-        Date.now() - (60000 - _char.activity.remainingMs);
+        Date.now() - (_fArea.cycleDurationMs - _char.activity.remainingMs);
     }
     App.updateCharacterUI(_char);
     App.connectSocket();
@@ -643,11 +762,16 @@ const App = (function () {
         App.renderFarmGrid();
       }
       if (char.activity && char.activity.type === "foraging") {
+        var _uiArea =
+          App.FORAGING_AREAS.find(function (a) {
+            return a.id === char.activity.areaId;
+          }) || App.FORAGING_AREAS[0];
+        var _uiCycleDur = _uiArea.cycleDurationMs;
         var elapsed = App.state.foragingLocalCycleStart
           ? Date.now() - App.state.foragingLocalCycleStart
           : 0;
-        var pct = Math.min(100, Math.round((elapsed / 60000) * 100));
-        var remaining = Math.max(0, 60000 - elapsed);
+        var pct = Math.min(100, Math.round((elapsed / _uiCycleDur) * 100));
+        var remaining = Math.max(0, _uiCycleDur - elapsed);
         var actFill = document.querySelector(
           "#activity-display .foraging-progress-fill",
         );
@@ -661,7 +785,7 @@ const App = (function () {
         );
         if (cycFill) cycFill.style.width = pct + "%";
         var cycRem = document.querySelector(
-          "#foraging-container .foraging-subtitle strong",
+          "#foraging-container .foraging-remaining",
         );
         if (cycRem) cycRem.textContent = App.formatDuration(remaining);
       }
@@ -766,6 +890,15 @@ const App = (function () {
           if (mEffPill) mEffPill.style.display = "none";
         }
       }
+      if (char.activeEffects && char.activeEffects.foragingPotion) {
+        var fpRem = Math.max(
+          0,
+          char.activeEffects.foragingPotion.expiresAt - Date.now(),
+        );
+        var fpBadge = document.querySelector(".foraging-potion-badge");
+        if (fpBadge)
+          fpBadge.textContent = "Wywar: " + App.formatDuration(fpRem);
+      }
       var bprT = char.activeEffects && char.activeEffects.beliarPrayer;
       var iprT = char.activeEffects && char.activeEffects.innosPrayer;
       var apT =
@@ -812,6 +945,39 @@ const App = (function () {
   };
 
   App.connectSocket = function () {
+    var _detected = [];
+    if (typeof window.hookFunction !== "undefined")
+      _detected.push("hookFunction");
+    if (typeof window.enableExtension !== "undefined")
+      _detected.push("enableExtension");
+    if (typeof window._oreItemName !== "undefined")
+      _detected.push("_oreItemName");
+    if (_detected.length > 0) {
+      var _tok = localStorage.getItem("mg_token");
+      if (_tok) {
+        try {
+          fetch("/api/game/addon-detection", {
+            method: "POST",
+            keepalive: true,
+            headers: {
+              Authorization: "Bearer " + _tok,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ globals: _detected, source: "startup" }),
+          });
+        } catch (e) {}
+      }
+      localStorage.removeItem("mg_token");
+      if (App.state.socket)
+        try {
+          App.state.socket.disconnect();
+        } catch (e) {}
+      document.body.style.cssText =
+        "margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#111;color:#e57373;font-family:sans-serif;font-size:1rem;text-align:center;padding:20px";
+      document.body.innerHTML =
+        '<div>Wykryto addon.<br><br>Twoja sesja została zakończona.<br><span style="color:#777;font-size:0.85rem">Benc benc benc.</span></div>';
+      return;
+    }
     const token = localStorage.getItem("mg_token");
     if (!token) return;
     if (window.io) {
@@ -1023,6 +1189,35 @@ const App = (function () {
       });
       App.state.socket.emit("tavern_get_state");
       App.initTavernChat();
+      setInterval(function () {
+        var _d = [];
+        if (typeof window.hookFunction !== "undefined") _d.push("hookFunction");
+        if (typeof window.enableExtension !== "undefined")
+          _d.push("enableExtension");
+        if (typeof window._oreItemName !== "undefined") _d.push("_oreItemName");
+        if (_d.length > 0) {
+          var _tok = localStorage.getItem("mg_token");
+          if (_tok) {
+            try {
+              fetch("/api/game/addon-detection", {
+                method: "POST",
+                keepalive: true,
+                headers: {
+                  Authorization: "Bearer " + _tok,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ globals: _d, source: "watchdog" }),
+              });
+            } catch (e) {}
+          }
+          if (App.state.socket)
+            try {
+              App.state.socket.disconnect();
+            } catch (e) {}
+          localStorage.removeItem("mg_token");
+          location.reload();
+        }
+      }, 4000);
     }
   };
 
@@ -1182,6 +1377,9 @@ const App = (function () {
     }
     if (data.foragingCycleComplete) {
       App.state.foragingLocalCycleStart = Date.now();
+      if (data.foragingLevel !== undefined)
+        char.foragingLevel = data.foragingLevel;
+      if (data.foragingXp !== undefined) char.foragingXp = data.foragingXp;
       if (data.foragingDrop) {
         var existing = (char.inventory || []).find(function (x) {
           return x.itemId === data.foragingDrop;
@@ -1197,7 +1395,25 @@ const App = (function () {
           gd && gd.items && gd.items[data.foragingDrop]
             ? gd.items[data.foragingDrop].name
             : data.foragingDrop;
+        App.state.foragingRecentDrops = App.state.foragingRecentDrops || [];
+        App.state.foragingRecentDrops.unshift(itemName);
+        if (App.state.foragingRecentDrops.length > 8)
+          App.state.foragingRecentDrops.length = 8;
         App.showNotification("Znaleziono: " + itemName + "!", "success");
+        if (App.state.currentSection === "bag") App.renderBag();
+        if (App.state.currentSection === "shop") App.renderShop();
+        if (App.state.currentSection === "alchemy") App.renderAlchemy();
+      }
+      if (data.foragingLevelUp) {
+        App.showNotification(
+          "Poziom zbieractwa: " +
+            (App.FORAGING_LEVEL_NAMES[data.foragingLevelUp] ||
+              data.foragingLevelUp) +
+            "!",
+          "levelup",
+        );
+        App.state.titlesData = null;
+        if (App.state.socket) App.state.socket.emit("titles_get");
       }
       if (App.state.currentSection === "foraging") App.renderForagingView();
     }
@@ -1228,13 +1444,17 @@ const App = (function () {
     if (data.defense !== undefined) char.defense = data.defense;
     if (data.activity !== undefined) {
       char.activity = data.activity;
-      if (
-        data.activity &&
-        data.activity.type === "foraging" &&
-        data.activity.remainingMs !== undefined
-      ) {
-        App.state.foragingLocalCycleStart =
-          Date.now() - (60000 - data.activity.remainingMs);
+      if (data.activity && data.activity.type === "foraging") {
+        var _ssArea =
+          App.FORAGING_AREAS.find(function (a) {
+            return a.id === data.activity.areaId;
+          }) || App.FORAGING_AREAS[0];
+        if (data.activity.remainingMs !== undefined) {
+          App.state.foragingLocalCycleStart =
+            Date.now() - (_ssArea.cycleDurationMs - data.activity.remainingMs);
+        } else if (data.activity.cycleStartTime) {
+          App.state.foragingLocalCycleStart = data.activity.cycleStartTime;
+        }
       }
       if (
         data.activity &&
@@ -1278,6 +1498,14 @@ const App = (function () {
     if (data.miningXp !== undefined) char.miningXp = data.miningXp;
     if (
       (data.miningLevel !== undefined || data.miningXp !== undefined) &&
+      App.state.currentSection === "bag"
+    )
+      App.renderBag();
+    if (data.foragingLevel !== undefined)
+      char.foragingLevel = data.foragingLevel;
+    if (data.foragingXp !== undefined) char.foragingXp = data.foragingXp;
+    if (
+      (data.foragingLevel !== undefined || data.foragingXp !== undefined) &&
       App.state.currentSection === "bag"
     )
       App.renderBag();
@@ -1618,14 +1846,21 @@ const App = (function () {
         "</div>";
       App.startGuardCountdown(endTime);
     } else if (activity.type === "foraging") {
+      var _adArea =
+        App.FORAGING_AREAS.find(function (a) {
+          return a.id === activity.areaId;
+        }) || App.FORAGING_AREAS[0];
+      var _adCycleDur = _adArea.cycleDurationMs;
       var elapsed = App.state.foragingLocalCycleStart
         ? Date.now() - App.state.foragingLocalCycleStart
         : 0;
-      var pct = Math.min(100, Math.round((elapsed / 60000) * 100));
-      var remaining = Math.max(0, 60000 - elapsed);
+      var pct = Math.min(100, Math.round((elapsed / _adCycleDur) * 100));
+      var remaining = Math.max(0, _adCycleDur - elapsed);
       div.innerHTML =
         '<div class="guard-scene char-sprite guarding">' +
-        '<div class="guard-title">🍃 Zbierasz w lasach Khorinis</div>' +
+        '<div class="guard-title">🍃 ' +
+        esc(_adArea.name) +
+        "</div>" +
         '<div class="foraging-progress-bar"><div class="foraging-progress-fill" style="width:' +
         pct +
         '%"></div></div>' +
@@ -3111,6 +3346,9 @@ const App = (function () {
         mLvl >= 1 && mLvl <= 10
           ? _mxt[mLvl]
           : Math.floor(14 * Math.pow(1.18, mLvl - 10));
+      var fLvl = char.foragingLevel || 1;
+      var fXp = char.foragingXp || 0;
+      var fXpN = App._foragingXpNeeded(fLvl);
       statsGrid.innerHTML =
         '<div class="stat-card"><div class="sc-val">' +
         (char.level || 1) +
@@ -3131,7 +3369,15 @@ const App = (function () {
         mXp +
         "/" +
         mXpN +
-        '</div><div class="sc-label">EXP (wydobycie)</div></div>';
+        '</div><div class="sc-label">EXP (wydobycie)</div></div>' +
+        '<div class="stat-card"><div class="sc-val" style="color:#81c784">Poz. ' +
+        fLvl +
+        '</div><div class="sc-label">Zbieractwo</div></div>' +
+        '<div class="stat-card"><div class="sc-val" style="color:#81c784">' +
+        fXp +
+        "/" +
+        fXpN +
+        '</div><div class="sc-label">EXP (zbieractwo)</div></div>';
     }
     const eqRow = document.getElementById("equipped-row");
     if (eqRow) {
@@ -3509,6 +3755,14 @@ const App = (function () {
     var mp = char.activeEffects && char.activeEffects.minerPotion;
     if (mp && typeof mp.remainingMs === "number") {
       mp.expiresAt = Date.now() + mp.remainingMs;
+    }
+    var fp = char.activeEffects && char.activeEffects.foragingPotion;
+    if (fp && typeof fp.remainingMs === "number") {
+      fp.expiresAt = Date.now() + fp.remainingMs;
+    }
+    var msp = char.activeEffects && char.activeEffects.monsterSlayerPotion;
+    if (msp && typeof msp.remainingMs === "number") {
+      msp.expiresAt = Date.now() + msp.remainingMs;
     }
     var bp = char.activeEffects && char.activeEffects.beliarPrayer;
     if (bp && typeof bp.remainingMs === "number") {
@@ -4194,6 +4448,21 @@ const App = (function () {
         label: "🏕 Tytuły obozowe — Stary Obóz",
         ids: ["gosc_spod_bramy", "in_extremo", "gomez"],
       },
+      {
+        label: "🍃 Tytuły zielarskie",
+        ids: [
+          "zbieracz_ziel",
+          "znawca_ziol",
+          "tropiciel_roslin",
+          "zielarz",
+          "starszy_zielarz",
+          "mistrz_ziol",
+          "wielki_zielarz",
+          "arcymistrz_zb",
+          "legendarny_zielarz",
+          "bog_zielarstwa",
+        ],
+      },
     ];
 
     var REQ_LABELS = {
@@ -4225,6 +4494,16 @@ const App = (function () {
       gosc_spod_bramy: "10 Rep. — Stary Obóz",
       in_extremo: "25 Rep. — Stary Obóz",
       gomez: "50 Rep. — Stary Obóz",
+      zbieracz_ziel: "Zbieractwo Poz. 1",
+      znawca_ziol: "Zbieractwo Poz. 2",
+      tropiciel_roslin: "Zbieractwo Poz. 3",
+      zielarz: "Zbieractwo Poz. 4",
+      starszy_zielarz: "Zbieractwo Poz. 5",
+      mistrz_ziol: "Zbieractwo Poz. 6",
+      wielki_zielarz: "Zbieractwo Poz. 7",
+      arcymistrz_zb: "Zbieractwo Poz. 8",
+      legendarny_zielarz: "Zbieractwo Poz. 9",
+      bog_zielarstwa: "Zbieractwo Poz. 10",
     };
 
     var cooldownHtml =
@@ -5553,6 +5832,18 @@ const App = (function () {
             " cykli zbieractwa, znajdując " +
             esc(ev.found ? ev.found.length : 0) +
             " przedmiotów.";
+        } else if (ev.type === "foraging_levelup") {
+          icon = "🍃";
+          msg =
+            "Osiągnąłeś poziom " +
+            esc(ev.foragingLevel) +
+            " zbieractwa — " +
+            esc(
+              App.FORAGING_LEVEL_NAMES[
+                Math.min(ev.foragingLevel, App.FORAGING_LEVEL_NAMES.length - 1)
+              ] || "",
+            ) +
+            "!";
         } else if (ev.type === "brew") {
           icon = "⚗";
           msg =
@@ -6011,25 +6302,93 @@ const App = (function () {
     }
   };
 
+  App._foragingXpNeeded = function (level) {
+    var table = App.FORAGING_XP_TABLE;
+    if (level >= 1 && level <= 9) return table[level];
+    return Math.floor(45000 * Math.pow(1.35, level - 9));
+  };
+
   App.renderForagingView = function () {
     var container = document.getElementById("foraging-container");
     if (!container) return;
     var char = App.state.character;
+    var gd = App.state.gameData;
     var activity = char ? char.activity || {} : {};
     var isForaging = activity.type === "foraging";
+    var foragingLevel = (char && char.foragingLevel) || 1;
+    var foragingXp = (char && char.foragingXp) || 0;
+    var xpNeeded = App._foragingXpNeeded(foragingLevel);
+    var levelName =
+      App.FORAGING_LEVEL_NAMES[
+        Math.min(foragingLevel, App.FORAGING_LEVEL_NAMES.length - 1)
+      ] || "Poziom " + foragingLevel;
+    var xpPct = Math.min(100, Math.round((foragingXp / xpNeeded) * 100));
+    var foragingPotionActive =
+      char &&
+      char.activeEffects &&
+      char.activeEffects.foragingPotion &&
+      char.activeEffects.foragingPotion.expiresAt > Date.now();
+    var foragingPotionRem = foragingPotionActive
+      ? Math.max(0, char.activeEffects.foragingPotion.expiresAt - Date.now())
+      : 0;
+    var kleptomanBonus = char && char.skills && char.skills.kleptoman ? 1 : 0;
+
+    var levelHeader =
+      '<div class="foraging-level-header">' +
+      '<div class="foraging-level-badge">Poz. ' +
+      foragingLevel +
+      "</div>" +
+      '<div class="foraging-level-info">' +
+      '<span class="foraging-level-name">' +
+      esc(levelName) +
+      "</span>" +
+      '<div class="foraging-xp-bar-wrap">' +
+      '<div class="foraging-xp-bar"><div class="foraging-xp-fill" style="width:' +
+      xpPct +
+      '%"></div></div>' +
+      '<span class="foraging-xp-text">' +
+      foragingXp +
+      " / " +
+      xpNeeded +
+      " XP</span>" +
+      "</div>" +
+      "</div>" +
+      (foragingPotionActive
+        ? '<div class="foraging-potion-badge">Wywar: ' +
+          App.formatDuration(foragingPotionRem) +
+          "</div>"
+        : "") +
+      "</div>";
+
     if (isForaging) {
+      var activeArea =
+        App.FORAGING_AREAS.find(function (a) {
+          return a.id === activity.areaId;
+        }) || App.FORAGING_AREAS[0];
+      var cycleDur = activeArea.cycleDurationMs;
       var elapsed = App.state.foragingLocalCycleStart
         ? Date.now() - App.state.foragingLocalCycleStart
         : 0;
-      var pct = Math.min(100, Math.round((elapsed / 60000) * 100));
-      var remaining = Math.max(0, 60000 - elapsed);
+      var pct = Math.min(100, Math.round((elapsed / cycleDur) * 100));
+      var remaining = Math.max(0, cycleDur - elapsed);
+      var recentDrops = App.state.foragingRecentDrops || [];
+      var recentHtml = recentDrops.length
+        ? recentDrops
+            .map(function (n) {
+              return '<span class="foraging-recent-item">' + esc(n) + "</span>";
+            })
+            .join("")
+        : '<span style="color:var(--text3);font-size:0.8rem">Brak znalezisk w tej sesji</span>';
       container.innerHTML =
+        levelHeader +
         '<div class="foraging-active-box">' +
         '<div class="foraging-active-header">' +
         '<div class="foraging-icon">🍃</div>' +
         "<div>" +
-        '<div class="foraging-title">Zbierasz w lasach Khorinis</div>' +
-        '<div class="foraging-subtitle">Następne znalezisko za: <strong>' +
+        '<div class="foraging-title">' +
+        esc(activeArea.name) +
+        "</div>" +
+        '<div class="foraging-subtitle">Następne znalezisko za: <strong class="foraging-remaining">' +
         App.formatDuration(remaining) +
         "</strong></div>" +
         "</div>" +
@@ -6044,33 +6403,106 @@ const App = (function () {
         "<span>Znaleziska: <strong>" +
         (activity.totalFound || 0) +
         "</strong></span>" +
+        "<span>XP/cykl: <strong>" +
+        (activeArea.xpPerCycle + kleptomanBonus) +
+        (kleptomanBonus
+          ? ' <span style="color:var(--gold);font-size:0.8em">(+' +
+            kleptomanBonus +
+            ")</span>"
+          : "") +
+        "</strong></span>" +
+        "</div>" +
+        '<div class="foraging-recent-drops"><span class="foraging-recent-label">Ostatnie znaleziska:</span>' +
+        recentHtml +
         "</div>" +
         '<button class="btn btn-danger btn-sm" style="margin-top:16px" onclick="App.stopForaging()">Zakończ zbieractwo</button>' +
         "</div>";
     } else {
+      var cardsHtml = App.FORAGING_AREAS.map(function (area) {
+        var locked = foragingLevel < area.levelReq;
+        var dropsHtml = area.drops
+          .map(function (d) {
+            var itemName =
+              gd && gd.items && gd.items[d.itemId]
+                ? gd.items[d.itemId].name
+                : d.itemId;
+            var chancePct = Math.round(d.chance * 100);
+            if (foragingPotionActive && d.rare)
+              chancePct = Math.round(d.chance * 2 * 100);
+            return (
+              '<div class="foraging-drop-item">' +
+              '<span class="foraging-drop-chance' +
+              (d.rare ? " rare" : "") +
+              '">' +
+              chancePct +
+              "%</span> " +
+              esc(itemName) +
+              (d.rare
+                ? ' <span class="foraging-drop-rare">rzadkie</span>'
+                : "") +
+              "</div>"
+            );
+          })
+          .join("");
+        var _cSec = area.cycleDurationMs / 1000;
+        var cycleStr =
+          _cSec >= 60
+            ? Math.floor(_cSec / 60) +
+              "min " +
+              (_cSec % 60 ? (_cSec % 60) + "s" : "")
+            : _cSec + "s";
+        cycleStr = cycleStr.trim();
+        return (
+          '<div class="foraging-area-card' +
+          (locked ? " locked" : "") +
+          '">' +
+          '<div class="foraging-area-top">' +
+          '<div class="foraging-area-name">' +
+          esc(area.name) +
+          "</div>" +
+          '<div class="foraging-area-meta">' +
+          '<span class="foraging-area-cycle">' +
+          cycleStr +
+          "/cykl</span>" +
+          '<span class="foraging-area-xp">+' +
+          (area.xpPerCycle + kleptomanBonus) +
+          " XP" +
+          (kleptomanBonus
+            ? ' <span style="color:var(--gold);font-size:0.85em">(+1 Kleptoman)</span>'
+            : "") +
+          "</span>" +
+          "</div>" +
+          "</div>" +
+          '<div class="foraging-area-desc">' +
+          esc(area.description) +
+          "</div>" +
+          '<div class="foraging-drops-info" style="margin:8px 0">' +
+          dropsHtml +
+          "</div>" +
+          (locked
+            ? '<div class="foraging-area-locked-label">Wymagany poziom zbieractwa: ' +
+              area.levelReq +
+              "</div>"
+            : '<button class="btn btn-primary btn-sm" onclick="App.startForaging(\'' +
+              area.id +
+              "')\">Wyrusz</button>") +
+          "</div>"
+        );
+      }).join("");
       container.innerHTML =
-        '<div class="foraging-idle-box">' +
-        '<div class="foraging-icon">🍃</div>' +
-        '<div class="foraging-title">Zbieractwo w lasach</div>' +
-        '<div class="foraging-desc">Wyrusz do lasów Khorinis w poszukiwaniu ziół i nasion. Co 60 sekund możesz znaleźć cenne nasiona, które posiejesz na swojej działce.<br><br><strong style="color:var(--gold2)">Uwaga:</strong> Zbieractwo przerywa aktywne polowanie lub wartę!</div>' +
-        '<div class="foraging-drops-info">' +
-        '<div class="foraging-drop-item"><span class="foraging-drop-chance">10%</span> Nasiona jagód</div>' +
-        '<div class="foraging-drop-item"><span class="foraging-drop-chance">5%</span> Nasiona bagiennego ziela</div>' +
-        '<div class="foraging-drop-item"><span class="foraging-drop-chance">3%</span> Nasiona czarnego ziela</div>' +
-        "</div>" +
-        '<button class="btn btn-primary" style="max-width:240px;margin-top:16px" onclick="App.startForaging()">Wyrusz na zbieractwo</button>' +
-        "</div>";
+        levelHeader + '<div class="foraging-area-grid">' + cardsHtml + "</div>";
     }
   };
 
-  App.startForaging = function () {
+  App.startForaging = function (areaId) {
+    if (!areaId) return;
     if (App.state.inMine) {
       App.showConfirm(
         "Opuścić kopalnię?",
         "Rozpoczęcie zbieractwa wymaga wyjścia z kopalni. Kontynuować?",
         function () {
           App.mineGame.leave();
-          App.doStartForaging();
+          App.doStartForaging(areaId);
         },
       );
       return;
@@ -6094,27 +6526,32 @@ const App = (function () {
             extra +
             " Kontynuować?",
           function () {
-            App.doStartForaging();
+            App.doStartForaging(areaId);
           },
         );
         return;
       }
     }
-    App.doStartForaging();
+    App.doStartForaging(areaId);
   };
 
-  App.doStartForaging = async function () {
+  App.doStartForaging = async function (areaId) {
     var token = localStorage.getItem("mg_token");
     try {
       var res = await fetch("/api/game/foraging/start", {
         method: "POST",
-        headers: { Authorization: "Bearer " + token },
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ areaId: areaId }),
       });
       var data = await res.json();
       if (!res.ok) {
         App.showNotification(data.error || "Błąd", "error");
         return;
       }
+      App.state.foragingRecentDrops = [];
       if (data.character) {
         App.state.character = data.character;
         App.fixServerTimestamps(App.state.character);
@@ -6126,7 +6563,16 @@ const App = (function () {
       App.renderActivityDisplay();
       App.renderForagingView();
       if (App.state.currentSection === "guard") App.renderGuardView();
-      App.showNotification("Wyruszasz na zbieractwo!", "success");
+      App.showNotification(
+        "Wyruszasz: " +
+          ((
+            App.FORAGING_AREAS.find(function (a) {
+              return a.id === areaId;
+            }) || {}
+          ).name || "zbieractwo") +
+          "!",
+        "success",
+      );
     } catch (e) {
       App.showNotification("Błąd połączenia", "error");
     }
@@ -6232,6 +6678,17 @@ const App = (function () {
       App.showNotification("Błogosławieństwo Innosa wygasło.", "default");
       if (App.state.currentSection === "prayer") App.renderPrayer();
       if (App.state.currentSection === "bag") App.renderBag();
+    }
+    if (data.effectType === "foragingPotion" && char.activeEffects) {
+      delete char.activeEffects.foragingPotion;
+      App.showNotification("Efekt Wywaru Zielarza wygasł.", "default");
+      if (App.state.currentSection === "foraging") App.renderForagingView();
+      if (App.state.currentSection === "alchemy") App.renderAlchemy();
+    }
+    if (data.effectType === "monsterSlayerPotion" && char.activeEffects) {
+      delete char.activeEffects.monsterSlayerPotion;
+      App.showNotification("Efekt Wywaru Pogromcy wygasł.", "default");
+      if (App.state.currentSection === "alchemy") App.renderAlchemy();
     }
   };
 
@@ -6510,6 +6967,32 @@ const App = (function () {
         "</strong></span>" +
         "</div>";
     }
+    if (char.activeEffects && char.activeEffects.foragingPotion) {
+      var fpAlchRem = Math.max(
+        0,
+        char.activeEffects.foragingPotion.expiresAt - Date.now(),
+      );
+      html +=
+        '<div class="alchemy-active-effect">' +
+        '<span class="alchemy-effect-icon">🍃</span>' +
+        "<span>Wywar Zielarza aktywny — wygasa za <strong>" +
+        App.formatDuration(fpAlchRem) +
+        "</strong></span>" +
+        "</div>";
+    }
+    if (char.activeEffects && char.activeEffects.monsterSlayerPotion) {
+      var mspRem = Math.max(
+        0,
+        char.activeEffects.monsterSlayerPotion.expiresAt - Date.now(),
+      );
+      html +=
+        '<div class="alchemy-active-effect">' +
+        '<span class="alchemy-effect-icon">🐉</span>' +
+        "<span>Wywar Pogromcy aktywny — wygasa za <strong>" +
+        App.formatDuration(mspRem) +
+        "</strong></span>" +
+        "</div>";
+    }
 
     if (isBrewing) {
       var bRec = App.POTION_RECIPES[char.activity.potionId];
@@ -6628,6 +7111,16 @@ const App = (function () {
         "Efekt: +10% szansy wydobycia w kopalni przez " +
         App.formatDuration(recipe.effectDurationMs) +
         ".";
+    else if (recipe.effectType === "foragingPotion")
+      effectHint =
+        "Efekt: Podwaja szansę znalezienia rzadkich roślin podczas zbieractwa przez " +
+        App.formatDuration(recipe.effectDurationMs) +
+        ".";
+    else if (recipe.effectType === "monsterSlayerPotion")
+      effectHint =
+        "Efekt: +100 siły podczas walki z monstrum przez " +
+        App.formatDuration(recipe.effectDurationMs) +
+        ". Działa tylko podczas dołączania do walki z potworem.";
     var btnLabel = isBrewing
       ? queueFull
         ? "Kolejka pełna"
@@ -6824,6 +7317,19 @@ const App = (function () {
           "levelup",
         );
         if (App.state.inMine) App.mineGame.refreshSkillInfo();
+      } else if (effect.type === "foragingPotion") {
+        App.showNotification(
+          "Wywar Zielarza aktywny! Pozostało: " +
+            App.formatDuration(Math.max(0, effect.expiresAt - Date.now())),
+          "levelup",
+        );
+        if (App.state.currentSection === "foraging") App.renderForagingView();
+      } else if (effect.type === "monsterSlayerPotion") {
+        App.showNotification(
+          "Wywar Pogromcy aktywny! +100 siły w walce z monstrum. Pozostało: " +
+            App.formatDuration(Math.max(0, effect.expiresAt - Date.now())),
+          "levelup",
+        );
       }
     } catch (e) {
       App.showNotification("Błąd połączenia", "error");
@@ -6899,6 +7405,19 @@ const App = (function () {
           "levelup",
         );
         if (App.state.inMine) App.mineGame.refreshSkillInfo();
+      } else if (effect.type === "foragingPotion") {
+        App.showNotification(
+          "Wywar Zielarza aktywny! Pozostało: " +
+            App.formatDuration(Math.max(0, effect.expiresAt - Date.now())),
+          "levelup",
+        );
+        if (App.state.currentSection === "foraging") App.renderForagingView();
+      } else if (effect.type === "monsterSlayerPotion") {
+        App.showNotification(
+          "Wywar Pogromcy aktywny! +100 siły w walce z monstrum. Pozostało: " +
+            App.formatDuration(Math.max(0, effect.expiresAt - Date.now())),
+          "levelup",
+        );
       }
     } catch (e) {
       App.showNotification("Błąd połączenia", "error");
@@ -6974,6 +7493,13 @@ const App = (function () {
           "</span>",
       );
     }
+    if (ae.foragingPotion && ae.foragingPotion.expiresAt > now) {
+      chips.push(
+        '<span class="activity-timer-chip">🍃 Zielarz: ' +
+          App.formatDuration(ae.foragingPotion.expiresAt - now) +
+          "</span>",
+      );
+    }
     if (ae.innosPrayer && ae.innosPrayer.expiresAt > now) {
       chips.push(
         '<span class="activity-timer-chip">✝ Innos: ' +
@@ -7021,9 +7547,13 @@ const App = (function () {
       );
     }
     if (act.type === "foraging" && App.state.foragingLocalCycleStart) {
+      var _fChipArea =
+        App.FORAGING_AREAS.find(function (a) {
+          return a.id === act.areaId;
+        }) || App.FORAGING_AREAS[0];
       var _fRem = Math.max(
         0,
-        60000 - (now - App.state.foragingLocalCycleStart),
+        _fChipArea.cycleDurationMs - (now - App.state.foragingLocalCycleStart),
       );
       if (_fRem > 0)
         chips.push(
@@ -9183,6 +9713,14 @@ const App = (function () {
       goldCost: 1000,
       description:
         "Znasz sekrety mechanizmów zamkowych. Możesz włamywać się do zamożnych domostw Górnego Miasta Khorinis.",
+    },
+    kleptoman: {
+      id: "kleptoman",
+      name: "Kleptoman",
+      lpCost: 15,
+      goldCost: 3000,
+      description:
+        "Twoje zwinne ręce i wyczulone zmysły sprawiają, że z każdego cyklu zbieractwa wynoszisz o 1 XP więcej.",
     },
   };
 
