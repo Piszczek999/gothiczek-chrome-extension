@@ -118,3 +118,33 @@
 #gold-sum:hover #gold-sum-tooltip {
   display: block;
 }
+
+.hunt-stat-value {
+  color: #9dff00;
+}
+
+#hunt-ratio-wrapper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 12px;
+  font-size: 13px;
+}
+
+#hunt-ratio-slider {
+  width: 100px;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+#hunt-ratio-label {
+  min-width: 120px;
+  font-family: "Open Sans", sans-serif;
+  color: var(--gold);
+  font-weight: bold;
+  line-height: 1.5;
+}
+
+#hunt-ratio-label span {
+  display: block;
+}
