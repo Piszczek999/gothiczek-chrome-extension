@@ -63,6 +63,9 @@ const App = (function () {
     unreadGeneral: false,
     unreadCamp: false,
     emojiList: [],
+    warData: null,
+    _warCountdownInterval: null,
+    lastBattleResult: null,
   };
 
   App.POTION_RECIPES = {
@@ -815,6 +818,30 @@ const App = (function () {
           if (alcFill) alcFill.style.width = brewPct + "%";
           var alcRem = document.getElementById("alchemy-brew-remaining");
           if (alcRem) alcRem.textContent = App.formatDuration(brewRemMs);
+          var alcQueueTotal = document.getElementById("alchemy-queue-total");
+          if (
+            alcQueueTotal &&
+            char.activity.brewQueue &&
+            char.activity.brewQueue.length > 0
+          ) {
+            var _hasBrew5Qt = !!(
+              App.state.campData &&
+              App.state.myCampId &&
+              App.state.campData[App.state.myCampId] &&
+              App.state.campData[App.state.myCampId].bonus &&
+              App.state.campData[App.state.myCampId].bonus.type === "brew5"
+            );
+            var _effMsQt = function (rec) {
+              return _hasBrew5Qt ? 5 * 60 * 1000 : rec ? rec.brewMs : 0;
+            };
+            var _totalQt = brewRemMs;
+            for (var _qi = 0; _qi < char.activity.brewQueue.length; _qi++) {
+              var _qRec =
+                App.POTION_RECIPES[char.activity.brewQueue[_qi].potionId];
+              if (_qRec) _totalQt += _effMsQt(_qRec);
+            }
+            alcQueueTotal.textContent = App.formatDuration(_totalQt);
+          }
         }
       }
       if (App.state.currentSection === "quests") {
@@ -1063,6 +1090,68 @@ const App = (function () {
           App._prefetchCampState();
         }
       });
+      App.state.socket.on("war_update", function () {
+        if (
+          App.state.currentSection === "camp" &&
+          App.state.campTab === "war"
+        ) {
+          App._fetchAndRenderWarTab();
+        }
+      });
+      App.state.socket.on("war_declaration", function (data) {
+        App.showNotification(
+          esc(data.attackerCampName) + " wypowiedział wam wojnę!",
+          "error",
+        );
+        if (
+          App.state.currentSection === "camp" &&
+          App.state.campTab === "war"
+        ) {
+          App._fetchAndRenderWarTab();
+        }
+      });
+      App.state.socket.on("war_reward", function (data) {
+        App.state.lastBattleResult = data;
+        if (App.state.character) {
+          App.state.character.gold =
+            (App.state.character.gold || 0) + data.gold;
+          App.state.character.exp =
+            data.newExp !== undefined
+              ? data.newExp
+              : (App.state.character.exp || 0) + data.exp;
+          App.state.character.level = data.newLevel;
+          if (data.medal && App.state.character.inventory) {
+            var _inv = App.state.character.inventory;
+            var _medal = _inv.find(function (x) {
+              return x.itemId === "medal_bitewny";
+            });
+            if (_medal) _medal.quantity = (_medal.quantity || 1) + 1;
+            else _inv.push({ itemId: "medal_bitewny", quantity: 1 });
+          }
+          App.updateCharacterUI();
+        }
+        if (data.isWinner) {
+          App.showNotification(
+            "Wygrałeś wojnę! +" +
+              data.gold +
+              "zł, +" +
+              data.exp +
+              " EXP, Medal Bitewny",
+            "success",
+          );
+        } else {
+          App.showNotification(
+            "Przegrałeś wojnę. +" + data.gold + "zł, +" + data.exp + " EXP",
+            "default",
+          );
+        }
+        if (
+          App.state.currentSection === "camp" &&
+          App.state.campTab === "war"
+        ) {
+          App._fetchAndRenderWarTab();
+        }
+      });
       App.state.socket.on("monstrum_update", function (data) {
         App.state.monstrumData = data;
         var myCampId = App.state.myCampId;
@@ -1099,14 +1188,26 @@ const App = (function () {
       });
       App.state.socket.on("monstrum_reward", function (data) {
         if (data.newGold !== undefined && App.state.character) {
-          App.state.character.gold = data.newGold;
-          App.state.character.exp = data.newExp;
-          App.state.character.campReputation = data.newCampReputation;
+          var char = App.state.character;
+          char.gold = data.newGold;
+          char.exp = data.newExp;
+          if (data.newLevel !== undefined) char.level = data.newLevel;
+          if (data.newExpNeeded !== undefined)
+            char.expNeeded = data.newExpNeeded;
+          if (data.newLearningPoints !== undefined)
+            char.learningPoints = data.newLearningPoints;
+          char.campReputation = data.newCampReputation;
           if (data.inventory) {
-            App.state.character.inventory = data.inventory;
+            char.inventory = data.inventory;
             if (App.state.currentSection === "bag") App.renderBag();
           }
-          App.updateCharacterUI(App.state.character);
+          App.updateCharacterUI(char);
+          if (data.levelUps && data.levelUps > 0) {
+            App.showNotification(
+              "Awans na poziom " + char.level + "!",
+              "levelup",
+            );
+          }
         }
         App._showMonstrumRewardPopup(data);
       });
@@ -1179,6 +1280,20 @@ const App = (function () {
       });
       App.state.socket.on("arena_battle_result", App.onArenaBattleResult);
       App.state.socket.on("arena_finished", App.onArenaFinished);
+      App.state.socket.on("arena_cancelled", function (data) {
+        var char = App.state.character;
+        if (char && char.arenaState) {
+          char.arenaState.active = false;
+          char.arenaState.nextBattleAt = null;
+          if (data && data.cooldownUntil)
+            char.arenaState.cooldownUntil = data.cooldownUntil;
+        }
+        App.showNotification(
+          "Arena została przerwana. Cooldown 5 godzin uruchomiony.",
+          "error",
+        );
+        if (App.state.currentSection === "arena") App.renderArena();
+      });
       App.state.socket.on("ticket_update", App.onTicketUpdate);
       App.state.socket.on("name_updated", function (data) {
         if (App.state.character) {
@@ -2275,6 +2390,17 @@ const App = (function () {
       return;
     }
     const char = App.state.character;
+    const _arenaActive = char && char.arenaState && char.arenaState.active;
+    if (_arenaActive) {
+      App.showConfirm(
+        "Przerwać arenę?",
+        "Trwają walki na Arenie! Jeżeli zaczniesz teraz nową aktywność, arena zostanie przerwana — stracisz wszystkie zdobyte nagrody i uruchomi się cooldown 5 godzin. Czy na pewno chcesz kontynuować?",
+        function () {
+          App.doStartHunt(monsterId);
+        },
+      );
+      return;
+    }
     if (char && char.activity && char.activity.type) {
       const labels = {
         brewing: "warzenie mikstury",
@@ -2499,6 +2625,17 @@ const App = (function () {
       return;
     }
     const char = App.state.character;
+    const _arenaActive = char && char.arenaState && char.arenaState.active;
+    if (_arenaActive) {
+      App.showConfirm(
+        "Przerwać arenę?",
+        "Trwają walki na Arenie! Jeżeli zaczniesz teraz nową aktywność, arena zostanie przerwana — stracisz wszystkie zdobyte nagrody i uruchomi się cooldown 5 godzin. Czy na pewno chcesz kontynuować?",
+        function () {
+          App.doStartGuard();
+        },
+      );
+      return;
+    }
     if (char && char.activity && char.activity.type) {
       const labels = {
         brewing: "warzenie mikstury",
@@ -5301,38 +5438,10 @@ const App = (function () {
   App.enterArena = async function () {
     var char = App.state.character;
     if (!char) return;
-    var hasActivity = (char.activity && char.activity.type) || App.state.inMine;
     var as = char.arenaState;
     if (as && as.active) {
       App.showNotification("Już jesteś na arenie!", "error");
       return;
-    }
-    if (hasActivity) {
-      var actLabels = {
-        hunting: "Polowanie",
-        guard: "Warta",
-        brewing: "Warzenie",
-        foraging: "Zbieractwo",
-        mine: "Kopalnia",
-        mining: "Wydobycie",
-      };
-      var actType =
-        (char.activity && char.activity.type) ||
-        (App.state.inMine ? "mining" : "");
-      var actName = actLabels[actType] || actType;
-      var actExtra =
-        actType === "brewing"
-          ? " Stracisz wszystkie składniki z kolejki warzenia."
-          : "";
-      var ok = await App.showConfirmAsync(
-        "Wejść na arenę?",
-        "Masz aktywną aktywność: " +
-          actName +
-          ". Wejście na arenę ją przerwie." +
-          actExtra +
-          " Czy na pewno chcesz kontynuować?",
-      );
-      if (!ok) return;
     }
     if (App.state.inMine) App.mineGame.leave();
     var token = localStorage.getItem("mg_token");
@@ -5354,7 +5463,6 @@ const App = (function () {
           : 5000;
         char.arenaState.nextBattleAt = Date.now() + Math.max(0, rem);
       }
-      if (char) char.activity = { type: null };
       App.renderArena();
     } catch (e) {
       App.showNotification("Błąd połączenia", "error");
@@ -6508,6 +6616,17 @@ const App = (function () {
       return;
     }
     var char = App.state.character;
+    var _arenaActive = char && char.arenaState && char.arenaState.active;
+    if (_arenaActive) {
+      App.showConfirm(
+        "Przerwać arenę?",
+        "Trwają walki na Arenie! Jeżeli zaczniesz teraz nową aktywność, arena zostanie przerwana — stracisz wszystkie zdobyte nagrody i uruchomi się cooldown 5 godzin. Czy na pewno chcesz kontynuować?",
+        function () {
+          App.doStartForaging(areaId);
+        },
+      );
+      return;
+    }
     if (char && char.activity && char.activity.type) {
       var labels = {
         hunting: "polowanie",
@@ -7048,9 +7167,9 @@ const App = (function () {
             bQueue.length +
             "):</div>" +
             queueHtml +
-            '<div class="brew-queue-total">Wszystko gotowe za: ' +
+            '<div class="brew-queue-total">Wszystko gotowe za: <span id="alchemy-queue-total">' +
             App.formatDuration(totalQueueMs) +
-            "</div>" +
+            "</span></div>" +
             "</div>"
           : "") +
         "</div>";
@@ -7175,6 +7294,17 @@ const App = (function () {
         "Rozpoczęcie warzenia wymaga wyjścia z kopalni. Kontynuować?",
         function () {
           App.mineGame.leave();
+          App.doStartBrewing(potionId);
+        },
+      );
+      return;
+    }
+    var _arenaActive = char && char.arenaState && char.arenaState.active;
+    if (_arenaActive && !(char.activity && char.activity.type === "brewing")) {
+      App.showConfirm(
+        "Przerwać arenę?",
+        "Trwają walki na Arenie! Jeżeli zaczniesz teraz nową aktywność, arena zostanie przerwana — stracisz wszystkie zdobyte nagrody i uruchomi się cooldown 5 godzin. Czy na pewno chcesz kontynuować?",
+        function () {
           App.doStartBrewing(potionId);
         },
       );
@@ -8682,6 +8812,17 @@ const App = (function () {
 
     function _doEnter(type) {
       var char = App.state.character;
+      var _arenaActive = char && char.arenaState && char.arenaState.active;
+      if (_arenaActive) {
+        App.showConfirm(
+          "Przerwać arenę?",
+          "Trwają walki na Arenie! Jeżeli zaczniesz teraz nową aktywność, arena zostanie przerwana — stracisz wszystkie zdobyte nagrody i uruchomi się cooldown 5 godzin. Czy na pewno chcesz kontynuować?",
+          function () {
+            _doEnterNow(type);
+          },
+        );
+        return;
+      }
       if (
         char &&
         char.activity &&
@@ -9014,9 +9155,18 @@ const App = (function () {
             " (" +
             skillInfo.chance +
             "%)";
-          if (skillInfo.potionActive)
+          var _hudChar = App.state.character;
+          var _mpExp =
+            _hudChar &&
+            _hudChar.activeEffects &&
+            _hudChar.activeEffects.minerPotion &&
+            _hudChar.activeEffects.minerPotion.expiresAt;
+          if (_mpExp && _mpExp > nowTs) {
             txt +=
-              ' &nbsp; <span style="color:#c8a84b">⛏ Mikstura Kopacza!</span>';
+              ' &nbsp; <span style="color:#c8a84b">⛏ Mikstura Kopacza: ' +
+              App.formatDuration(_mpExp - nowTs) +
+              "</span>";
+          }
         }
         hud.innerHTML = txt;
       }
@@ -10041,6 +10191,8 @@ const App = (function () {
           "</div>" +
           "</div>";
         App._thievesCdUntil = data.cooldownUntil;
+        if (App.state.character && data.cooldownUntil)
+          App.state.character.robCooldownUntil = data.cooldownUntil;
         App._startThievesCdTick();
       } else if (!targets.length) {
         targetsHtml +=
@@ -11220,6 +11372,7 @@ const App = (function () {
         ["bonus", "Bonusy"],
         ["camps", "Obozy"],
         ["monstrum", "Monstrum"],
+        ["war", "Wojna"],
       ];
       for (var ti = 0; ti < TABS.length; ti++) {
         var tId = TABS[ti][0],
@@ -11252,6 +11405,9 @@ const App = (function () {
     if (myCampId && activeTab === "monstrum") {
       var innerEl = document.getElementById("camp-tab-inner");
       if (innerEl) App._fetchAndRenderMonstrum(innerEl, myCampId);
+    }
+    if (myCampId && activeTab === "war") {
+      App._fetchAndRenderWarTab();
     }
   };
 
@@ -11500,6 +11656,9 @@ const App = (function () {
       html += "</div></div>";
       return html;
     }
+    if (tab === "war") {
+      return '<div class="panel-box"><div class="panel-box-body"><div style="color:var(--text3);font-size:0.86rem">Ładowanie...</div></div></div>';
+    }
     if (tab === "camps") {
       var html = '<div class="panel-box"><div class="panel-box-body">';
       var allCamps = App.state.campData || {};
@@ -11580,13 +11739,17 @@ const App = (function () {
       clearInterval(App.state._monstrumTimer);
       App.state._monstrumTimer = null;
     }
+    if (App.state._warCountdownInterval) {
+      clearInterval(App.state._warCountdownInterval);
+      App.state._warCountdownInterval = null;
+    }
     App.state.campTab = tab;
     if (tab === "monstrum") {
       App.state.campMonsterBlink = false;
       var campBtn = document.getElementById("nav-camp");
       if (campBtn) campBtn.classList.remove("ticket-unread");
     }
-    var ALL_TABS = ["members", "voting", "bonus", "camps", "monstrum"];
+    var ALL_TABS = ["members", "voting", "bonus", "camps", "monstrum", "war"];
     ALL_TABS.forEach(function (t) {
       var btn = document.getElementById("camp-tab-btn-" + t);
       if (!btn) return;
@@ -11610,6 +11773,8 @@ const App = (function () {
     if (!myCamp) return;
     if (tab === "monstrum") {
       App._fetchAndRenderMonstrum(container, myCampId);
+    } else if (tab === "war") {
+      App._fetchAndRenderWarTab();
     } else {
       container.innerHTML = App._renderCampTabContent(
         tab,
@@ -12076,6 +12241,635 @@ const App = (function () {
       }
     } catch (e) {}
     App._renderKronikaFilterPanel();
+  };
+
+  var WAR_STYLE_NAMES = {
+    fast: "Szybki",
+    defensive: "Obronny",
+    balanced: "Zbalansowany",
+  };
+  var WAR_STYLE_DESC = {
+    fast: "Szybki pokonuje Obronnego",
+    defensive: "Obronny pokonuje Zbalansowanego",
+    balanced: "Zbalansowany pokonuje Szybkiego",
+  };
+
+  App._fetchAndRenderWarTab = async function () {
+    var container = document.getElementById("camp-tab-inner");
+    if (!container) return;
+    if (App.state.campTab !== "war") return;
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/war/state", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!res.ok) {
+        container.innerHTML =
+          '<div class="panel-box"><div class="panel-box-body" style="color:#e05555">Błąd ładowania.</div></div>';
+        return;
+      }
+      var data = await res.json();
+      if (App.state.campTab !== "war") return;
+      App.state.warData = data;
+      App._renderWarTabContent(container, data);
+    } catch (e) {
+      container.innerHTML =
+        '<div class="panel-box"><div class="panel-box-body" style="color:#e05555">Błąd połączenia.</div></div>';
+    }
+  };
+
+  App._renderWarTabContent = function (container, data) {
+    if (App.state._warCountdownInterval) {
+      clearInterval(App.state._warCountdownInterval);
+      App.state._warCountdownInterval = null;
+    }
+    var char = App.state.character;
+    var myCampId = App.state.myCampId;
+    var campData = App.state.campData;
+    var myCamp = campData && campData[myCampId];
+    var isCommander =
+      myCamp &&
+      myCamp.commander &&
+      char &&
+      myCamp.commander.userId === char.userId;
+    var myUserId = char && char.userId;
+    var now = Date.now();
+
+    var wars = (data && data.wars) || [];
+    var history = (data && data.history) || [];
+    var wins = (data && data.wins) || 0;
+    var losses = (data && data.losses) || 0;
+    var battleCd = (data && data.battleCooldownUntil) || 0;
+    var declCd = (data && data.declCooldownUntil) || 0;
+
+    var html = "";
+
+    if (wars.length === 0) {
+      html += '<div class="panel-box"><div class="panel-box-body">';
+      html +=
+        "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.95rem;margin-bottom:12px\">⚔ Wojna</div>";
+
+      html +=
+        '<div style="display:flex;gap:20px;margin-bottom:14px;font-size:0.85rem">';
+      html +=
+        '<span style="color:var(--text3)">Wygrane: <strong style="color:#4ab04a">' +
+        wins +
+        "</strong></span>";
+      html +=
+        '<span style="color:var(--text3)">Przegrane: <strong style="color:#e05555">' +
+        losses +
+        "</strong></span>";
+      html += "</div>";
+
+      var lbr = App.state.lastBattleResult;
+      if (lbr && lbr.rounds && lbr.rounds.length > 0) {
+        var lbrWon = lbr.isWinner;
+        var lbrResultColor = lbrWon ? "#4ab04a" : "#e05555";
+        var lbrResultText = lbrWon
+          ? "Zwycięstwo! " +
+            esc(lbr.winnerCampName) +
+            " pokonał " +
+            esc(lbr.loserCampName)
+          : "Porażka. " +
+            esc(lbr.winnerCampName) +
+            " pokonał " +
+            esc(lbr.loserCampName);
+        html +=
+          '<div style="border:1px solid ' +
+          lbrResultColor +
+          ';border-radius:5px;padding:12px 14px;margin-bottom:16px;background:rgba(0,0,0,0.15)">';
+        html +=
+          "<div style=\"font-family:'Cinzel',serif;color:" +
+          lbrResultColor +
+          ';font-size:0.9rem;margin-bottom:8px">⚔ ' +
+          lbrResultText +
+          "</div>";
+        html +=
+          '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:8px">Wynik: ' +
+          lbr.attackerCount +
+          " vs " +
+          lbr.defenderCount +
+          " wojowników</div>";
+        html += '<div style="max-height:200px;overflow-y:auto">';
+        html +=
+          '<table style="width:100%;border-collapse:collapse;font-size:0.8rem">';
+        html += "<thead><tr>";
+        html +=
+          '<th style="text-align:left;padding:2px 5px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Atakujący</th>';
+        html +=
+          '<th style="text-align:left;padding:2px 5px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Obrońca</th>';
+        html +=
+          '<th style="text-align:right;padding:2px 5px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Wynik</th>';
+        html += "</tr></thead><tbody>";
+        for (var ri = 0; ri < lbr.rounds.length; ri++) {
+          var rnd = lbr.rounds[ri];
+          var aWon = rnd.winner === "attacker";
+          html += '<tr style="border-bottom:1px solid var(--border2)">';
+          html +=
+            '<td style="padding:2px 5px;color:' +
+            (aWon ? "#4ab04a" : "var(--text3)") +
+            '">' +
+            esc(rnd.attackerName) +
+            "</td>";
+          html +=
+            '<td style="padding:2px 5px;color:' +
+            (!aWon ? "#4ab04a" : "var(--text3)") +
+            '">' +
+            esc(rnd.defenderName) +
+            "</td>";
+          html +=
+            '<td style="padding:2px 5px;text-align:right;color:var(--text3)">' +
+            (aWon ? "⚔ atakujący" : "⚔ obrońca") +
+            "</td>";
+          html += "</tr>";
+        }
+        html += "</tbody></table></div>";
+        html +=
+          '<div style="text-align:right;margin-top:6px"><button class="btn btn-secondary btn-sm" onclick="App.state.lastBattleResult=null;App._fetchAndRenderWarTab()" style="font-size:0.78rem;padding:3px 10px">Zamknij</button></div>';
+        html += "</div>";
+      }
+
+      if (battleCd > now) {
+        var cdH = Math.ceil((battleCd - now) / 3600000);
+        html +=
+          '<div style="color:#e0b84b;font-size:0.84rem;margin-bottom:10px">⏱ Obóz odpoczywa po ostatniej bitwie. Dostępne za ' +
+          cdH +
+          "h.</div>";
+      } else if (isCommander) {
+        if (declCd > now) {
+          var dH = Math.ceil((declCd - now) / 3600000);
+          html +=
+            '<div style="color:var(--text3);font-size:0.84rem;margin-bottom:10px">Możesz wypowiedzieć wojnę ponownie za ' +
+            dH +
+            "h.</div>";
+        } else {
+          html +=
+            '<button class="btn btn-primary btn-sm" onclick="App.warDeclare()" style="font-size:0.84rem;margin-bottom:14px">⚔ Wypowiedz wojnę</button>';
+        }
+      }
+
+      if (history.length > 0) {
+        html +=
+          '<div style="font-size:0.84rem;color:var(--text2);margin-bottom:8px;margin-top:4px">Historia wojen:</div>';
+        html +=
+          '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:0.82rem">';
+        html += "<thead><tr>";
+        html +=
+          '<th style="text-align:left;padding:3px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Data</th>';
+        html +=
+          '<th style="text-align:left;padding:3px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Starcie</th>';
+        html +=
+          '<th style="text-align:right;padding:3px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Wynik</th>';
+        html += "</tr></thead><tbody>";
+        for (var hi = 0; hi < history.length; hi++) {
+          var h = history[hi];
+          var isWin = h.winner === myCampId;
+          var resultColor =
+            h.endReason === "battle"
+              ? isWin
+                ? "#4ab04a"
+                : "#e05555"
+              : "var(--text3)";
+          var resultText =
+            h.endReason === "battle"
+              ? isWin
+                ? "Wygrana"
+                : "Przegrana"
+              : "Zakończona";
+          var dateStr = h.endedAt
+            ? new Date(h.endedAt).toLocaleDateString("pl-PL")
+            : "?";
+          html += '<tr style="border-bottom:1px solid var(--border2)">';
+          html +=
+            '<td style="padding:4px 6px;color:var(--text3);white-space:nowrap">' +
+            esc(dateStr) +
+            "</td>";
+          html +=
+            '<td style="padding:4px 6px;color:var(--text)">' +
+            esc(h.attackerCampName) +
+            " vs " +
+            esc(h.defenderCampName) +
+            "</td>";
+          html +=
+            '<td style="padding:4px 6px;text-align:right;color:' +
+            resultColor +
+            ';white-space:nowrap">' +
+            resultText +
+            "</td>";
+          html += "</tr>";
+        }
+        html += "</tbody></table></div>";
+      } else {
+        html +=
+          '<div style="color:var(--text3);font-size:0.83rem">Brak historii wojen.</div>';
+      }
+
+      html += "</div></div>";
+      container.innerHTML = html;
+      return;
+    }
+
+    for (var wi = 0; wi < wars.length; wi++) {
+      var war = wars[wi];
+      html += App._renderSingleWar(war, isCommander, myUserId, myCampId, now);
+    }
+
+    container.innerHTML = html;
+
+    var countdownWars = wars.filter(function (w) {
+      return w.status === "countdown" && w.countdownEndsAt;
+    });
+    if (countdownWars.length > 0) {
+      App.state._warCountdownInterval = setInterval(function () {
+        if (App.state.campTab !== "war") {
+          clearInterval(App.state._warCountdownInterval);
+          App.state._warCountdownInterval = null;
+          return;
+        }
+        var allDone = true;
+        for (var ci = 0; ci < countdownWars.length; ci++) {
+          var cw = countdownWars[ci];
+          var el = document.getElementById("war-countdown-timer-" + cw.id);
+          if (!el) continue;
+          var rem = Math.max(0, cw.countdownEndsAt - Date.now());
+          el.textContent = App._warFmtCountdown(rem);
+          if (rem > 0) allDone = false;
+        }
+        if (allDone) {
+          clearInterval(App.state._warCountdownInterval);
+          App.state._warCountdownInterval = null;
+        }
+      }, 1000);
+    }
+  };
+
+  App._renderSingleWar = function (war, isCommander, myUserId, myCampId, now) {
+    var iAmAttacker = war.iAmAttacker;
+    var mySideName = iAmAttacker ? war.attackerCampName : war.defenderCampName;
+    var enemySideName = iAmAttacker
+      ? war.defenderCampName
+      : war.attackerCampName;
+    var myPlayers = iAmAttacker ? war.attackerPlayers : war.defenderPlayers;
+
+    var html = '<div class="panel-box"><div class="panel-box-body">';
+
+    if (war.status === "pending") {
+      if (iAmAttacker) {
+        html +=
+          "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.92rem;margin-bottom:8px\">⚔ Wypowiedziano wojnę</div>";
+        html +=
+          '<div style="color:var(--text2);font-size:0.86rem;margin-bottom:10px">Oczekujesz na odpowiedź <strong>' +
+          esc(enemySideName) +
+          "</strong>...</div>";
+        if (isCommander) {
+          html +=
+            '<button class="btn btn-secondary btn-sm" onclick="App.warConfirmEnd(\'' +
+            esc(war.id) +
+            '\')" style="font-size:0.82rem;color:#e0b84b">Odwołaj wojnę</button>';
+        }
+      } else {
+        html +=
+          "<div style=\"font-family:'Cinzel',serif;color:#e04a4a;font-size:0.92rem;margin-bottom:8px\">⚔ Wypowiedzenie wojny!</div>";
+        html +=
+          '<div style="color:var(--text2);font-size:0.86rem;margin-bottom:12px"><strong>' +
+          esc(enemySideName) +
+          "</strong> wypowiedział wam wojnę.</div>";
+        if (isCommander) {
+          html += '<div style="display:flex;gap:8px">';
+          html +=
+            '<button class="btn btn-primary btn-sm" onclick="App.warRespond(\'' +
+            esc(war.id) +
+            '\',true)" style="font-size:0.82rem">Przyjmij</button>';
+          html +=
+            '<button class="btn btn-secondary btn-sm" onclick="App.warRespond(\'' +
+            esc(war.id) +
+            '\',false)" style="font-size:0.82rem;color:#e05555">Odrzuć</button>';
+          html += "</div>";
+        } else {
+          html +=
+            '<div style="color:var(--text3);font-size:0.82rem">Czekaj na decyzję dowódcy.</div>';
+        }
+      }
+      html += "</div></div>";
+      return html;
+    }
+
+    html +=
+      "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.92rem;margin-bottom:10px\">⚔ " +
+      esc(war.attackerCampName) +
+      " vs " +
+      esc(war.defenderCampName) +
+      "</div>";
+
+    if (war.status === "countdown" && war.countdownEndsAt) {
+      var rem = Math.max(0, war.countdownEndsAt - now);
+      html +=
+        '<div style="background:rgba(224,74,74,0.1);border:1px solid rgba(224,74,74,0.3);border-radius:4px;padding:10px 14px;margin-bottom:12px;text-align:center">';
+      html +=
+        '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:2px">Bitwa za:</div>';
+      html +=
+        '<div id="war-countdown-timer-' +
+        esc(war.id) +
+        '" style="font-size:1.3rem;color:#e04a4a;font-family:\'Cinzel\',serif;font-weight:600">' +
+        App._warFmtCountdown(rem) +
+        "</div>";
+      html += "</div>";
+    } else if (war.status === "active") {
+      html +=
+        '<div style="color:#4ab04a;font-size:0.84rem;margin-bottom:10px">Rekrutacja trwa. Minimalna liczba uczestników: 25 po każdej stronie.</div>';
+    }
+
+    var aPct = Math.min(
+      100,
+      Math.round((war.attackerConfirmedCount / 25) * 100),
+    );
+    var dPct = Math.min(
+      100,
+      Math.round((war.defenderConfirmedCount / 25) * 100),
+    );
+
+    html += '<div style="margin-bottom:12px">';
+    html +=
+      '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:4px">' +
+      esc(war.attackerCampName) +
+      ': <span style="color:var(--text)">' +
+      war.attackerPlayers.length +
+      " dołączyło, " +
+      war.attackerConfirmedCount +
+      " potwierdziło</span></div>";
+    html +=
+      '<div style="background:var(--panel2);border-radius:3px;height:6px;margin-bottom:6px"><div style="background:' +
+      (aPct >= 100 ? "#4ab04a" : "var(--gold)") +
+      ";height:6px;border-radius:3px;width:" +
+      aPct +
+      '%"></div></div>';
+    html +=
+      '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:4px">' +
+      esc(war.defenderCampName) +
+      ': <span style="color:var(--text)">' +
+      war.defenderPlayers.length +
+      " dołączyło, " +
+      war.defenderConfirmedCount +
+      " potwierdziło</span></div>";
+    html +=
+      '<div style="background:var(--panel2);border-radius:3px;height:6px"><div style="background:' +
+      (dPct >= 100 ? "#4ab04a" : "var(--gold)") +
+      ";height:6px;border-radius:3px;width:" +
+      dPct +
+      '%"></div></div>';
+    html += "</div>";
+
+    if (!war.iAmJoined) {
+      html +=
+        '<button class="btn btn-primary btn-sm" onclick="App.warJoin(\'' +
+        esc(war.id) +
+        '\')" style="font-size:0.83rem;margin-bottom:12px">Dołącz do walki</button>';
+    } else if (!war.myConfirmed) {
+      html +=
+        '<div style="color:var(--text2);font-size:0.84rem;margin-bottom:8px">Dołączyłeś. Wybierz styl walki:</div>';
+      html +=
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">';
+      var STYLES = ["fast", "defensive", "balanced"];
+      for (var si = 0; si < STYLES.length; si++) {
+        var sKey = STYLES[si];
+        html +=
+          '<button class="btn btn-secondary btn-sm" onclick="App.warSetStyle(\'' +
+          esc(war.id) +
+          "','" +
+          sKey +
+          '\')" style="font-size:0.82rem;padding:5px 12px" title="' +
+          esc(WAR_STYLE_DESC[sKey]) +
+          '">' +
+          esc(WAR_STYLE_NAMES[sKey]) +
+          "</button>";
+      }
+      html += "</div>";
+    } else {
+      var myStyleName = war.myStyle
+        ? WAR_STYLE_NAMES[war.myStyle] || war.myStyle
+        : "losowy";
+      html +=
+        '<div style="color:#4ab04a;font-size:0.84rem;margin-bottom:12px">✓ Potwierdzono. Twój styl: <strong>' +
+        esc(myStyleName) +
+        "</strong></div>";
+    }
+
+    if (myPlayers.length > 0) {
+      html += '<div style="margin-bottom:10px">';
+      html +=
+        '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:4px">Twoja strona (' +
+        esc(mySideName) +
+        "):</div>";
+      html += '<div style="display:flex;flex-wrap:wrap;gap:4px">';
+      for (var pi = 0; pi < myPlayers.length; pi++) {
+        var p = myPlayers[pi];
+        var badgeColor = p.confirmed ? "#4ab04a" : "var(--text3)";
+        html +=
+          '<span style="font-size:0.78rem;background:var(--panel2);border:1px solid var(--border);border-radius:3px;padding:2px 7px;color:' +
+          badgeColor +
+          '">' +
+          esc(p.charName) +
+          (p.confirmed ? " ✓" : "") +
+          "</span>";
+      }
+      html += "</div></div>";
+    }
+
+    if (isCommander) {
+      html +=
+        '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border2)">';
+      html +=
+        '<button class="btn btn-secondary btn-sm" onclick="App.warConfirmEnd(\'' +
+        esc(war.id) +
+        '\')" style="font-size:0.8rem;color:#e0b84b">Zakończ wojnę</button>';
+      html += "</div>";
+    }
+
+    html += "</div></div>";
+    return html;
+  };
+
+  App._warFmtCountdown = function (ms) {
+    if (ms <= 0) return "00:00";
+    var totalSecs = Math.ceil(ms / 1000);
+    var m = Math.floor(totalSecs / 60);
+    var s = totalSecs % 60;
+    return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
+  };
+
+  App.warDeclare = async function () {
+    var campData = App.state.campData;
+    var myCampId = App.state.myCampId;
+    var CAMP_IDS = ["swamp", "old", "new"];
+    var CAMP_NAMES = {
+      swamp: "Obóz na Bagnie",
+      old: "Stary Obóz",
+      new: "Nowy Obóz",
+    };
+    var otherCamps = CAMP_IDS.filter(function (c) {
+      return c !== myCampId;
+    });
+    var selectHtml =
+      '<div style="margin-top:10px"><select id="war-target-select" style="width:100%;padding:6px;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:3px;font-size:0.87rem">';
+    for (var i = 0; i < otherCamps.length; i++) {
+      selectHtml +=
+        '<option value="' +
+        esc(otherCamps[i]) +
+        '">' +
+        esc(CAMP_NAMES[otherCamps[i]] || otherCamps[i]) +
+        "</option>";
+    }
+    selectHtml += "</select></div>";
+    var ok = await App.showConfirmAsync(
+      "Wypowiedzieć wojnę?",
+      "Wybierz obóz, któremu chcesz wypowiedzieć wojnę:",
+      selectHtml,
+    );
+    if (!ok) return;
+    var sel = document.getElementById("war-target-select");
+    var targetCampId = sel ? sel.value : null;
+    if (!targetCampId) return;
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/war/declare", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ targetCampId: targetCampId }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.showNotification("Wypowiedziano wojnę!", "success");
+      App._fetchAndRenderWarTab();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
+  App.warRespond = async function (warId, accept) {
+    var msg = accept
+      ? "Przyjąć wypowiedzenie wojny?"
+      : "Odrzucić wypowiedzenie wojny?";
+    var ok = await App.showConfirmAsync(
+      msg,
+      accept
+        ? "Twój obóz stanie do walki. Rozpocznie się rekrutacja uczestników."
+        : "Wypowiedzenie zostanie odrzucone.",
+    );
+    if (!ok) return;
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/war/respond", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ warId: warId, accept: accept }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.showNotification(
+        accept ? "Przyjęto wojnę!" : "Odrzucono.",
+        accept ? "success" : "default",
+      );
+      App._fetchAndRenderWarTab();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
+  App.warJoin = async function (warId) {
+    var ok = await App.showConfirmAsync(
+      "Dołączyć do walki?",
+      "Twoja postać weźmie udział w wojnie. Następnie wybierz styl walki.",
+    );
+    if (!ok) return;
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/war/join", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ warId: warId }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.showNotification("Dołączyłeś do walki!", "success");
+      App._fetchAndRenderWarTab();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
+  App.warSetStyle = async function (warId, style) {
+    var styleName = WAR_STYLE_NAMES[style] || style;
+    var ok = await App.showConfirmAsync(
+      'Wybrać styl "' + styleName + '"?',
+      WAR_STYLE_DESC[style] || "",
+    );
+    if (!ok) return;
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/war/style", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ warId: warId, style: style }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.showNotification("Styl wybrany: " + styleName, "success");
+      App._fetchAndRenderWarTab();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
+  App.warConfirmEnd = async function (warId) {
+    var ok = await App.showConfirmAsync(
+      "Zakończyć wojnę?",
+      "Twój obóz i przeciwnik nie będą mogli wypowiedzieć nowej wojny przez 24 godziny.",
+    );
+    if (!ok) return;
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/war/end", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ warId: warId }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.showNotification("Wojna zakończona.", "default");
+      App._fetchAndRenderWarTab();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
   };
 
   return App;

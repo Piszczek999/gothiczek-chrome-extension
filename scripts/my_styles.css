@@ -148,3 +148,24 @@
 #hunt-ratio-label span {
   display: block;
 }
+
+#hunt-turbo-label {
+  display: inline-flex;
+  gap: 12px;
+  margin-left: 8px;
+  font-size: 13px;
+}
+
+.hunt-turbo-monster {
+  display: inline-flex;
+  flex-direction: column;
+  color: #9dff00;
+  font-weight: bold;
+  line-height: 1.5;
+}
+
+.hunt-turbo-avg {
+  opacity: 0.6;
+  border-left: 1px solid #9dff00;
+  padding-left: 12px;
+}
