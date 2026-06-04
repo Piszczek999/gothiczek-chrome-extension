@@ -50,10 +50,15 @@ Ext.timers = {
 
     const isSpawned = !!monstrumData.spawnedAt;
 
+    const cooldownUntil = isSpawned
+      ? monstrumData.joinWindowEndsAt
+      : monstrumData.nextSpawnAt || 0;
+    const duration = isSpawned ? 20 * MINUTE : 3 * HOUR;
+
     Ext.timers.renderTimer(
       "nav-camp",
-      isSpawned ? monstrumData.joinWindowEndsAt : monstrumData.nextSpawnAt || 0,
-      isSpawned ? 20 * MINUTE : 2 * HOUR,
+      cooldownUntil,
+      duration,
       [
         { below: 5 * MINUTE, color: "yellow" }, // < 5 min  → yellow
         { below: HOUR, color: "orange" }, // < 1 hr   → orange

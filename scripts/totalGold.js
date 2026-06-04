@@ -55,6 +55,8 @@ Ext.gold = {
         return;
 
       const itemInfo = App.state.gameData.items[item.itemId];
+      if (itemInfo.noSell) return;
+
       const sellPrice = App.state.character.skills.negocjator
         ? Math.ceil(itemInfo.price * 1.05)
         : itemInfo.price;

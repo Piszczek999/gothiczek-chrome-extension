@@ -1,11 +1,12 @@
 Ext.automation = {
   lastActivity: null,
   lastMonsterId: null,
+  lastAreaId: "okolice",
   arenaActive: false,
 
   async init() {
     Ext.automation.loop();
-    setInterval(Ext.automation.autoJoinWar, 30_000);
+    setInterval(Ext.automation.autoJoinWar, 300_000);
     socket.on("arena_finished", Ext.automation.onArenaFinished);
   },
 
@@ -34,6 +35,9 @@ Ext.automation = {
         activity?.type || (App.state.inMine ? "mining" : "");
       if (Ext.automation.lastActivity === "hunting")
         Ext.automation.lastMonsterId = activity.monsterId;
+
+      if (Ext.automation.lastActivity === "foraging")
+        Ext.automation.lastAreaId = activity.areaId;
 
       const res = await fetch("/api/game/arena/enter", {
         method: "POST",
@@ -106,7 +110,6 @@ Ext.automation = {
     }
     const data = await res.json();
     App.state.warData = data;
-    console.log(data);
 
     var wars = data?.wars ?? [];
     wars.forEach(async (war) => {
@@ -167,7 +170,7 @@ Ext.automation = {
     if (!Ext.automation.lastActivity) return;
     switch (Ext.automation.lastActivity) {
       case "foraging":
-        App.doStartForaging();
+        App.doStartForaging(Ext.automation.lastAreaId);
         break;
       case "brewing":
         console.error("it shouldnt happen");

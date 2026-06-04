@@ -362,6 +362,357 @@
       "playerScore": 242,
       "oppScore": 246,
       "timestamp": 1780453431787
+    },
+    {
+      "oppIdx": 51,
+      "oppNumber": 52,
+      "oppName": "Canthar",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 384,
+      "timestamp": 1780580675017,
+      "reward": {
+        "gold": 30,
+        "items": [
+          {
+            "itemId": "brylka_zlota",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 52,
+      "oppNumber": 53,
+      "oppName": "Fernando",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 392,
+      "timestamp": 1780580680018,
+      "reward": {
+        "gold": 31,
+        "items": [
+          {
+            "itemId": "brylka_zlota",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 53,
+      "oppNumber": 54,
+      "oppName": "Lutero",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 400,
+      "timestamp": 1780580685019,
+      "reward": {
+        "gold": 31,
+        "items": [
+          {
+            "itemId": "brylka_zlota",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 54,
+      "oppNumber": 55,
+      "oppName": "Martin",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 409,
+      "timestamp": 1780580690020,
+      "reward": {
+        "gold": 31,
+        "items": [
+          {
+            "itemId": "brylka_zlota",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 55,
+      "oppNumber": 56,
+      "oppName": "Skip",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 417,
+      "timestamp": 1780580695286,
+      "reward": {
+        "gold": 31,
+        "items": [
+          {
+            "itemId": "mikstura_wartownika",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 56,
+      "oppNumber": 57,
+      "oppName": "Jorgen",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 425,
+      "timestamp": 1780580700772,
+      "reward": {
+        "gold": 31,
+        "items": [
+          {
+            "itemId": "mikstura_wartownika",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 57,
+      "oppNumber": 58,
+      "oppName": "Hokurn",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 433,
+      "timestamp": 1780580706754,
+      "reward": {
+        "gold": 32,
+        "items": [
+          {
+            "itemId": "mikstura_wartownika",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 58,
+      "oppNumber": 59,
+      "oppName": "Grimes",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 442,
+      "timestamp": 1780580711801,
+      "reward": {
+        "gold": 32,
+        "items": [
+          {
+            "itemId": "mikstura_wartownika",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 59,
+      "oppNumber": 60,
+      "oppName": "Talbin",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 450,
+      "timestamp": 1780580716996,
+      "reward": {
+        "gold": 32,
+        "items": [
+          {
+            "itemId": "mikstura_wartownika",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 60,
+      "oppNumber": 61,
+      "oppName": "Gaan",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 458,
+      "timestamp": 1780580721998,
+      "reward": {
+        "gold": 32,
+        "items": [
+          {
+            "itemId": "mikstura_lowcy",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 61,
+      "oppNumber": 62,
+      "oppName": "Bilgot",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 466,
+      "timestamp": 1780580727000,
+      "reward": {
+        "gold": 32,
+        "items": [
+          {
+            "itemId": "mikstura_lowcy",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 62,
+      "oppNumber": 63,
+      "oppName": "Lord Andre",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 475,
+      "timestamp": 1780580732014,
+      "reward": {
+        "gold": 33,
+        "items": [
+          {
+            "itemId": "mikstura_lowcy",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 63,
+      "oppNumber": 64,
+      "oppName": "Lord Hagen",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 483,
+      "timestamp": 1780580737335,
+      "reward": {
+        "gold": 33,
+        "items": [
+          {
+            "itemId": "mikstura_lowcy",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 64,
+      "oppNumber": 65,
+      "oppName": "Lothar",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 491,
+      "timestamp": 1780580743084,
+      "reward": {
+        "gold": 33,
+        "items": [
+          {
+            "itemId": "mikstura_lowcy",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 65,
+      "oppNumber": 66,
+      "oppName": "Girion",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 500,
+      "timestamp": 1780580748089,
+      "reward": {
+        "gold": 33,
+        "items": [
+          {
+            "itemId": "mikstura_wzrostu",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 66,
+      "oppNumber": 67,
+      "oppName": "Garond",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 508,
+      "timestamp": 1780580753089,
+      "reward": {
+        "gold": 33,
+        "items": [
+          {
+            "itemId": "mikstura_wzrostu",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 67,
+      "oppNumber": 68,
+      "oppName": "Angar",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 516,
+      "timestamp": 1780580758568,
+      "reward": {
+        "gold": 34,
+        "items": [
+          {
+            "itemId": "mikstura_wzrostu",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 68,
+      "oppNumber": 69,
+      "oppName": "Hosh-Pak",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 524,
+      "timestamp": 1780580763569,
+      "reward": {
+        "gold": 34,
+        "items": [
+          {
+            "itemId": "mikstura_wzrostu",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 69,
+      "oppNumber": 70,
+      "oppName": "Ur-Shak",
+      "win": true,
+      "playerScore": 537,
+      "oppScore": 533,
+      "timestamp": 1780580768569,
+      "reward": {
+        "gold": 34,
+        "items": [
+          {
+            "itemId": "mikstura_wzrostu",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "oppIdx": 70,
+      "oppNumber": 71,
+      "oppName": "Gomez",
+      "win": false,
+      "playerScore": 537,
+      "oppScore": 541,
+      "timestamp": 1780580773572
     }
   ]
 }

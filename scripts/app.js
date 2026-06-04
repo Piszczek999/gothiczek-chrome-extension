@@ -56,6 +56,7 @@ const App = (function () {
     myCampId: null,
     monstrumData: null,
     _monstrumTimer: null,
+    _monstrumServerOffset: 0,
     campMonsterBlink: false,
     currentChatChannel: "general",
     campMessages: [],
@@ -1114,6 +1115,14 @@ const App = (function () {
           App.mineGame.rejoin();
         }
         App._checkMonstrumBlink();
+        if (
+          App.state.currentSection === "camp" &&
+          App.state.campTab === "monstrum" &&
+          App.state.myCampId
+        ) {
+          var cont = document.getElementById("camp-tab-inner");
+          if (cont) App._fetchAndRenderMonstrum(cont, App.state.myCampId);
+        }
       });
       App.state.socket.on("admin_banner", function (data) {
         App.renderAdminBanner(data);
@@ -1198,6 +1207,9 @@ const App = (function () {
         }
       });
       App.state.socket.on("monstrum_update", function (data) {
+        if (data && typeof data.serverNow === "number") {
+          App.state._monstrumServerOffset = data.serverNow - Date.now();
+        }
         App.state.monstrumData = data;
         var myCampId = App.state.myCampId;
         if (myCampId && data[myCampId] && data[myCampId].state === "joining") {
@@ -7793,6 +7805,7 @@ const App = (function () {
       return;
     }
     var now = Date.now();
+    var mNow = App._monstrumNow ? App._monstrumNow() : now;
     var chips = [];
     var ae = char.activeEffects || {};
     if (ae.hunterPotion && ae.hunterPotion.expiresAt > now) {
@@ -7886,19 +7899,21 @@ const App = (function () {
     ) {
       var _mc = App.state.monstrumData[_myCampId];
       if (_mc.state === "joining") {
+        var _mcFightMs = Math.max(0, _mc.joinWindowEndsAt - mNow);
         chips.push(
-          '<span class="activity-timer-chip" style="color:#e8c85a">⚔ Monstrum w obozie!</span>',
-        );
-      } else if (
-        _mc.state === "idle" &&
-        _mc.nextSpawnAt &&
-        _mc.nextSpawnAt > now
-      ) {
-        chips.push(
-          '<span class="activity-timer-chip">🐉 Monstrum: ' +
-            App.formatDuration(_mc.nextSpawnAt - now) +
+          '<span class="activity-timer-chip" style="color:#e8c85a">🐉 Monstrum: ' +
+            (_mcFightMs > 0 ? App.formatDuration(_mcFightMs) : "walka trwa") +
             "</span>",
         );
+      } else if (_mc.state === "idle" && _mc.nextSpawnAt) {
+        var _mcFightRem = _mc.nextSpawnAt + 20 * 60 * 1000 - mNow;
+        if (_mcFightRem > 0) {
+          chips.push(
+            '<span class="activity-timer-chip">🐉 Monstrum: ' +
+              App.formatDuration(_mcFightRem) +
+              "</span>",
+          );
+        }
       }
     }
     if (act.type === "hunting") {
@@ -9991,11 +10006,13 @@ const App = (function () {
     proposal: "Propozycja zmiany",
     feature: "Nowa funkcjonalność",
     bug: "Bug",
+    realized: "Zrealizowane",
   };
   var FORUM_CAT_COLORS = {
     proposal: "#2a6bb5",
     feature: "#2d8a50",
     bug: "#b52a2a",
+    realized: "#7b5ea7",
   };
 
   App.renderForum = async function () {
@@ -10065,9 +10082,10 @@ const App = (function () {
       ';outline:none;white-space:nowrap">Najwyżej oceniane</button>';
     html += "</div>";
 
-    var TABS = ["proposal", "feature", "bug"];
+    if (!App._forumActiveTab) App._forumActiveTab = "proposal";
+    var TABS = ["proposal", "feature", "bug", "realized"];
     html +=
-      '<div style="display:flex;gap:0;border-bottom:1px solid var(--border2);margin-bottom:14px">';
+      '<div style="display:flex;gap:0;border-bottom:1px solid var(--border2);margin-bottom:14px;flex-wrap:wrap">';
     for (var ti = 0; ti < TABS.length; ti++) {
       var tc = TABS[ti];
       var tcColor = FORUM_CAT_COLORS[tc];
@@ -10075,21 +10093,25 @@ const App = (function () {
       var isActive = App._forumActiveTab === tc;
       var count = 0;
       for (var k = 0; k < threads.length; k++) {
-        if (threads[k].category === tc) count++;
+        if (tc === "realized") {
+          if (threads[k].realized) count++;
+        } else {
+          if (!threads[k].realized && threads[k].category === tc) count++;
+        }
       }
       html +=
         "<button onclick=\"App.forumSetTab('" +
         tc +
-        '\')" style="padding:8px 16px;cursor:pointer;background:none;border:none;border-bottom:2px solid ' +
+        '\')" style="padding:8px 14px;cursor:pointer;background:none;border:none;border-bottom:2px solid ' +
         (isActive ? tcColor : "transparent") +
         ";color:" +
         (isActive ? tcColor : "var(--text3)") +
-        ";font-size:0.84rem;font-weight:" +
+        ";font-size:0.82rem;font-weight:" +
         (isActive ? "600" : "400") +
-        ';outline:none;margin-bottom:-1px;white-space:nowrap">';
+        ';outline:none;margin-bottom:-1px;white-space:nowrap;flex-shrink:0">';
       html +=
         esc(tcName) +
-        ' <span style="font-size:0.75rem;opacity:0.7">(' +
+        ' <span style="font-size:0.73rem;opacity:0.7">(' +
         count +
         ")</span></button>";
     }
@@ -10097,8 +10119,13 @@ const App = (function () {
 
     var filtered = [];
     for (var fi = 0; fi < threads.length; fi++) {
-      if (threads[fi].category === App._forumActiveTab)
-        filtered.push(threads[fi]);
+      var _tf = threads[fi];
+      if (App._forumActiveTab === "realized") {
+        if (_tf.realized) filtered.push(_tf);
+      } else {
+        if (!_tf.realized && _tf.category === App._forumActiveTab)
+          filtered.push(_tf);
+      }
     }
     if (App._forumSortMode === "new") {
       filtered.sort(function (a, b) {
@@ -10130,7 +10157,10 @@ const App = (function () {
         html +=
           '<div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">';
         html += '<div style="flex:1;min-width:0">';
-        if (t.closed)
+        if (t.realized)
+          html +=
+            '<span style="font-size:0.72rem;color:#c9b8f0;background:#7b5ea722;border:1px solid #7b5ea766;padding:2px 6px;border-radius:3px;margin-bottom:6px;display:inline-block;margin-right:4px">✓ Zrealizowane</span>';
+        else if (t.closed)
           html +=
             '<span style="font-size:0.72rem;color:var(--text3);background:var(--panel2);border:1px solid var(--border);padding:2px 6px;border-radius:3px;margin-bottom:6px;display:inline-block">Zamknięty</span>';
         html +=
@@ -10226,7 +10256,10 @@ const App = (function () {
       ';font-size:0.75rem;font-weight:600;margin-right:8px">' +
       esc(catName) +
       "</span>";
-    if (t.closed)
+    if (t.realized)
+      html +=
+        '<span style="font-size:0.75rem;color:#c9b8f0;background:#7b5ea722;border:1px solid #7b5ea766;padding:2px 8px;border-radius:3px;margin-right:6px">✓ Zrealizowane</span>';
+    if (t.closed && !t.realized)
       html +=
         '<span style="font-size:0.75rem;color:var(--text3);background:var(--panel2);border:1px solid var(--border);padding:2px 8px;border-radius:3px">Zamknięty</span>';
     html += "</div>";
@@ -12212,6 +12245,9 @@ const App = (function () {
       });
       if (!res.ok) return;
       var json = await res.json();
+      if (json.state && typeof json.state.serverNow === "number") {
+        App.state._monstrumServerOffset = json.state.serverNow - Date.now();
+      }
       App.state.monstrumData = json.state;
       var cs = json.state && json.state[myCampId];
       if (cs && cs.state === "joining") {
@@ -12925,6 +12961,10 @@ const App = (function () {
     brylka_wegla: "Bryłka Węgla",
   };
 
+  App._monstrumNow = function () {
+    return Date.now() + (App.state._monstrumServerOffset || 0);
+  };
+
   App._monstrumFmtCountdown = function (ms) {
     if (ms <= 0) return "00:00";
     var totalSec = Math.floor(ms / 1000);
@@ -12945,7 +12985,12 @@ const App = (function () {
         headers: { Authorization: "Bearer " + token },
       });
       var data = await res.json();
-      if (res.ok) App.state.monstrumData = data.state;
+      if (res.ok) {
+        if (data.state && typeof data.state.serverNow === "number") {
+          App.state._monstrumServerOffset = data.state.serverNow - Date.now();
+        }
+        App.state.monstrumData = data.state;
+      }
     } catch (e) {}
     App._renderMonstrumInContainer(container, myCampId);
     App._startMonstrumTimer(myCampId);
@@ -12978,17 +13023,20 @@ const App = (function () {
       var cd =
         App.state.monstrumData && myCampId && App.state.monstrumData[myCampId];
       if (!cd) return;
-      var now = Date.now();
+      var now = App._monstrumNow();
       if (cd.state === "joining" && cd.joinWindowEndsAt) {
-        var el = document.getElementById("monstrum-join-countdown");
-        if (el) {
-          var rem = cd.joinWindowEndsAt - now;
-          if (rem <= 0) {
-            App._refreshMonstrumTab();
-            return;
-          }
-          el.textContent = App._monstrumFmtCountdown(rem);
+        var rem = cd.joinWindowEndsAt - now;
+        if (rem <= 0) {
+          clearInterval(App.state._monstrumTimer);
+          App.state._monstrumTimer = null;
+          var jel = document.getElementById("monstrum-join-countdown");
+          if (jel) jel.textContent = "00:00";
+          var wtEl = document.getElementById("monstrum-walka-trwa");
+          if (wtEl) wtEl.style.display = "";
+          return;
         }
+        var el = document.getElementById("monstrum-join-countdown");
+        if (el) el.textContent = App._monstrumFmtCountdown(rem);
         var groupStr = (cd.participants || []).reduce(function (s, p) {
           return s + (p.strength || 0);
         }, 0);
@@ -13007,9 +13055,16 @@ const App = (function () {
         var cntEl = document.getElementById("monstrum-participant-count");
         if (cntEl) cntEl.textContent = (cd.participants || []).length;
       } else if (cd.state === "idle" && cd.nextSpawnAt) {
-        var el = document.getElementById("monstrum-spawn-countdown");
-        if (el)
-          el.textContent = App._monstrumFmtCountdown(cd.nextSpawnAt - now);
+        var rem2 = cd.nextSpawnAt - now;
+        if (rem2 <= 0) {
+          clearInterval(App.state._monstrumTimer);
+          App.state._monstrumTimer = null;
+          var cont = document.getElementById("camp-tab-inner");
+          if (cont) App._fetchAndRenderMonstrum(cont, myCampId);
+          return;
+        }
+        var el2 = document.getElementById("monstrum-spawn-countdown");
+        if (el2) el2.textContent = App._monstrumFmtCountdown(rem2);
       }
     }, 1000);
   };
@@ -13017,7 +13072,7 @@ const App = (function () {
   App._renderMonstrumInContainer = function (container, myCampId) {
     var cd = App.state.monstrumData && App.state.monstrumData[myCampId];
     var myUserId = App.state.character && App.state.character.userId;
-    var now = Date.now();
+    var now = App._monstrumNow();
     var html = '<div class="panel-box"><div class="panel-box-body">';
 
     if (!cd) {
@@ -13044,6 +13099,11 @@ const App = (function () {
             )
           : 0;
       var barColor = pct >= 100 ? "var(--green2)" : "var(--gold2)";
+      var fightD = new Date(cd.joinWindowEndsAt);
+      var fightHHMM =
+        String(fightD.getHours()).padStart(2, "0") +
+        ":" +
+        String(fightD.getMinutes()).padStart(2, "0");
 
       html +=
         '<div style="background:rgba(224,74,74,0.08);border:1px solid rgba(224,74,74,0.3);border-radius:4px;padding:14px;margin-bottom:14px">';
@@ -13057,24 +13117,34 @@ const App = (function () {
         monMult +
         " nagrody</span></div>";
       html +=
-        '<div style="font-size:0.85rem;color:var(--text3);margin-bottom:12px">Siła potwora: <span style="color:#e04a4a;font-weight:600">' +
+        '<div style="font-size:0.85rem;color:var(--text3);margin-bottom:8px">Siła potwora: <span style="color:#e04a4a;font-weight:600">' +
         cd.monster.strength.toLocaleString() +
         "</span></div>";
       html +=
-        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">';
+        '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:12px">Walka rozpocznie się o <strong style="color:#e04a4a">' +
+        fightHHMM +
+        "</strong></div>";
+      html +=
+        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">';
       html +=
         '<div style="font-size:0.82rem;color:var(--text3)">Czas na dołączenie:</div>';
       html +=
         '<div id="monstrum-join-countdown" style="font-family:\'Cinzel\',serif;color:var(--gold);font-size:1rem;font-weight:700">' +
         App._monstrumFmtCountdown(rem) +
         "</div>";
+      html +=
+        '<div id="monstrum-walka-trwa" style="font-size:0.82rem;color:#e04a4a;font-style:italic;' +
+        (rem <= 0 ? "" : "display:none") +
+        '">Walka w toku...</div>';
       html += "</div>";
       if (!alreadyIn) {
         html +=
           '<button class="btn btn-primary" onclick="App.campJoinFight()" style="margin-bottom:14px;font-size:0.9rem;padding:8px 24px">⚔ Dołącz do walki</button>';
       } else {
         html +=
-          '<div style="color:var(--green2);font-size:0.87rem;margin-bottom:14px">✓ Jesteś w grupie — czekaj na walkę!</div>';
+          '<div style="color:var(--green2);font-size:0.87rem;margin-bottom:14px">✓ Jesteś w grupie — czekaj na walkę o <strong>' +
+          fightHHMM +
+          "</strong>!</div>";
       }
       html += "</div>";
 
@@ -13149,17 +13219,43 @@ const App = (function () {
       html += "</div>";
     } else {
       html +=
-        '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:6px">Spokój... na razie.</div>';
-      if (cd.nextSpawnAt && cd.nextSpawnAt > now) {
-        html +=
-          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">';
-        html +=
-          '<span style="font-size:0.83rem;color:var(--text3)">Następny potwór za:</span>';
-        html +=
-          '<span id="monstrum-spawn-countdown" style="font-family:\'Cinzel\',serif;color:var(--gold);font-weight:700">' +
-          App._monstrumFmtCountdown(cd.nextSpawnAt - now) +
-          "</span>";
-        html += "</div>";
+        '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:10px">Spokój... na razie.</div>';
+      html +=
+        '<div style="background:var(--bg3);border:1px solid var(--border);border-radius:4px;padding:10px 14px;margin-bottom:14px;font-size:0.81rem">';
+      html +=
+        '<div style="color:var(--text2);font-weight:600;margin-bottom:5px">Harmonogram Monstrum</div>';
+      html +=
+        '<div style="color:var(--text3);margin-bottom:4px">Walki co 3 godziny: <span style="color:var(--text)">00:00 · 03:00 · 06:00 · 09:00 · 12:00 · 15:00 · 18:00 · 21:00</span></div>';
+      html +=
+        '<div style="color:var(--text3)">Zapisy otwierają się <strong style="color:var(--gold2)">20 minut przed</strong> każdą walką.</div>';
+      html += "</div>";
+      if (cd.nextSpawnAt) {
+        var spawnMs = cd.nextSpawnAt - now;
+        var spawnD = new Date(cd.nextSpawnAt);
+        var spawnHHMM =
+          String(spawnD.getHours()).padStart(2, "0") +
+          ":" +
+          String(spawnD.getMinutes()).padStart(2, "0");
+        var fightD2 = new Date(cd.nextSpawnAt + 20 * 60 * 1000);
+        var fightHHMM2 =
+          String(fightD2.getHours()).padStart(2, "0") +
+          ":" +
+          String(fightD2.getMinutes()).padStart(2, "0");
+        if (spawnMs > 0) {
+          html +=
+            '<div style="margin-bottom:4px;font-size:0.83rem;color:var(--text3)">Zapisy otworzą się o <strong style="color:var(--gold2)">' +
+            spawnHHMM +
+            '</strong> — za: <span id="monstrum-spawn-countdown" style="font-family:\'Cinzel\',serif;color:var(--gold);font-weight:700">' +
+            App._monstrumFmtCountdown(spawnMs) +
+            "</span></div>";
+          html +=
+            '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:14px">Walka o <strong style="color:#e04a4a">' +
+            fightHHMM2 +
+            "</strong></div>";
+        } else {
+          html +=
+            '<div style="font-size:0.84rem;color:var(--gold);margin-bottom:14px">Zapisy lada chwila...</div>';
+        }
       }
       if (cd.lastResult) {
         var lr = cd.lastResult;

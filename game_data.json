@@ -1,0 +1,2217 @@
+{
+  "monsters": [
+    {
+      "id": 0,
+      "name": "Chrząszcz",
+      "levelReq": 1,
+      "defenseReq": 0,
+      "hp": 25,
+      "exp": 1,
+      "drops": [
+        {
+          "itemId": "pancerz_chrzaszcza",
+          "chance": 0.05
+        },
+        {
+          "itemId": "zadlo_chrzaszcza",
+          "chance": 0.1
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "name": "Owca",
+      "levelReq": 4,
+      "defenseReq": 0,
+      "hp": 50,
+      "exp": 2,
+      "drops": [
+        {
+          "itemId": "mieso_owcy",
+          "chance": 0.04
+        },
+        {
+          "itemId": "skora_owcy",
+          "chance": 0.05
+        },
+        {
+          "itemId": "welna",
+          "chance": 0.09
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Młody wilk",
+      "levelReq": 7,
+      "defenseReq": 5,
+      "hp": 60,
+      "exp": 3,
+      "drops": [
+        {
+          "itemId": "mieso_wilka",
+          "chance": 0.04
+        },
+        {
+          "itemId": "skora_wilka",
+          "chance": 0.06
+        },
+        {
+          "itemId": "kel_wilka",
+          "chance": 0.08
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Młody olbrzymi szczur",
+      "levelReq": 10,
+      "defenseReq": 10,
+      "hp": 100,
+      "exp": 4,
+      "drops": [
+        {
+          "itemId": "mieso_szczura",
+          "chance": 0.04
+        },
+        {
+          "itemId": "kly_szczura",
+          "chance": 0.04
+        },
+        {
+          "itemId": "ogon_szczura",
+          "chance": 0.07
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Goblin",
+      "levelReq": 13,
+      "defenseReq": 20,
+      "hp": 120,
+      "exp": 5,
+      "drops": [
+        {
+          "itemId": "ucho_goblina",
+          "chance": 0.04
+        },
+        {
+          "itemId": "pazur_goblina",
+          "chance": 0.05
+        },
+        {
+          "itemId": "mala_maczuga",
+          "chance": 0.06
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Kretoszczur",
+      "levelReq": 16,
+      "defenseReq": 20,
+      "hp": 170,
+      "exp": 5,
+      "drops": [
+        {
+          "itemId": "zeby_kretoszczura",
+          "chance": 0.05
+        },
+        {
+          "itemId": "skora_kretoszczura",
+          "chance": 0.05
+        },
+        {
+          "itemId": "kel_kretoszczura",
+          "chance": 0.07
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Olbrzymi szczur",
+      "levelReq": 19,
+      "defenseReq": 20,
+      "hp": 200,
+      "exp": 6,
+      "drops": [
+        {
+          "itemId": "mieso_szczura",
+          "chance": 0.04
+        },
+        {
+          "itemId": "kly_szczura",
+          "chance": 0.05
+        },
+        {
+          "itemId": "futro_szczura",
+          "chance": 0.06
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Polna bestia",
+      "levelReq": 22,
+      "defenseReq": 35,
+      "hp": 250,
+      "exp": 6,
+      "drops": [
+        {
+          "itemId": "serce_bestii",
+          "chance": 0.05
+        },
+        {
+          "itemId": "skora_bestii",
+          "chance": 0.05
+        },
+        {
+          "itemId": "kel_bestii",
+          "chance": 0.07
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Wilk",
+      "levelReq": 25,
+      "defenseReq": 35,
+      "hp": 300,
+      "exp": 7,
+      "drops": [
+        {
+          "itemId": "skora_wilka",
+          "chance": 0.04
+        },
+        {
+          "itemId": "mieso_wilka",
+          "chance": 0.05
+        },
+        {
+          "itemId": "kly_wilka",
+          "chance": 0.06
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Krwiopijca",
+      "levelReq": 28,
+      "defenseReq": 50,
+      "hp": 350,
+      "exp": 7,
+      "drops": [
+        {
+          "itemId": "kly_krwiopijcy",
+          "chance": 0.05
+        },
+        {
+          "itemId": "skrzydlo_krwiopijcy",
+          "chance": 0.05
+        },
+        {
+          "itemId": "krew_krwiopijcy",
+          "chance": 0.07
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Ścierwojad",
+      "levelReq": 31,
+      "defenseReq": 50,
+      "hp": 420,
+      "exp": 8,
+      "drops": [
+        {
+          "itemId": "piora_scierwojada",
+          "chance": 0.04
+        },
+        {
+          "itemId": "szpony_scierwojada",
+          "chance": 0.05
+        },
+        {
+          "itemId": "dziob_scierwojada",
+          "chance": 0.06
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Topielec",
+      "levelReq": 34,
+      "defenseReq": 65,
+      "hp": 470,
+      "exp": 8,
+      "drops": [
+        {
+          "itemId": "luski_topielca",
+          "chance": 0.05
+        },
+        {
+          "itemId": "blona_topielca",
+          "chance": 0.05
+        },
+        {
+          "itemId": "zeby_topielca",
+          "chance": 0.07
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Jaszczur",
+      "levelReq": 37,
+      "defenseReq": 65,
+      "hp": 560,
+      "exp": 9,
+      "drops": [
+        {
+          "itemId": "luski_jaszczura",
+          "chance": 0.04
+        },
+        {
+          "itemId": "kel_jaszczura",
+          "chance": 0.05
+        },
+        {
+          "itemId": "serce_jaszczura",
+          "chance": 0.06
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Pełzacz",
+      "levelReq": 40,
+      "defenseReq": 85,
+      "hp": 610,
+      "exp": 9,
+      "drops": [
+        {
+          "itemId": "zadlo_pelzacza",
+          "chance": 0.05
+        },
+        {
+          "itemId": "pancerz_pelzacza",
+          "chance": 0.05
+        },
+        {
+          "itemId": "kwas_pelzacza",
+          "chance": 0.07
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Goblin wojownik",
+      "levelReq": 43,
+      "defenseReq": 85,
+      "hp": 730,
+      "exp": 10,
+      "drops": [
+        {
+          "itemId": "ucho_goblina_w",
+          "chance": 0.04
+        },
+        {
+          "itemId": "tarczka_goblina",
+          "chance": 0.05
+        },
+        {
+          "itemId": "noz_goblina",
+          "chance": 0.06
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Czarny goblin",
+      "levelReq": 46,
+      "defenseReq": 110,
+      "hp": 770,
+      "exp": 10,
+      "drops": [
+        {
+          "itemId": "ucho_czarnego_goblina",
+          "chance": 0.05
+        },
+        {
+          "itemId": "pazur_czarnego_goblina",
+          "chance": 0.05
+        },
+        {
+          "itemId": "krew_goblina",
+          "chance": 0.07
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Warg",
+      "levelReq": 49,
+      "defenseReq": 110,
+      "hp": 920,
+      "exp": 11,
+      "drops": [
+        {
+          "itemId": "kel_warga",
+          "chance": 0.04
+        },
+        {
+          "itemId": "futro_warga",
+          "chance": 0.05
+        },
+        {
+          "itemId": "serce_warga",
+          "chance": 0.06
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Harpia",
+      "levelReq": 52,
+      "defenseReq": 140,
+      "hp": 950,
+      "exp": 11,
+      "drops": [
+        {
+          "itemId": "piora_harpii",
+          "chance": 0.05
+        },
+        {
+          "itemId": "szpony_harpii",
+          "chance": 0.05
+        },
+        {
+          "itemId": "serce_harpii",
+          "chance": 0.07
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Kamienny golem",
+      "levelReq": 55,
+      "defenseReq": 140,
+      "hp": 1140,
+      "exp": 12,
+      "drops": [
+        {
+          "itemId": "odlamek_kamiennego_golema",
+          "chance": 0.05
+        },
+        {
+          "itemId": "rdzen_kamiennego_golema",
+          "chance": 0.06
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Zębacz",
+      "levelReq": 58,
+      "defenseReq": 175,
+      "hp": 1150,
+      "exp": 12,
+      "drops": [
+        {
+          "itemId": "zeby_zebacza",
+          "chance": 0.03
+        },
+        {
+          "itemId": "skora_zebacza",
+          "chance": 0.04
+        },
+        {
+          "itemId": "ogon_zebacza",
+          "chance": 0.05
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Smoczy zębacz",
+      "levelReq": 61,
+      "defenseReq": 175,
+      "hp": 1380,
+      "exp": 13,
+      "drops": [
+        {
+          "itemId": "zeby_smoczy_zebacza",
+          "chance": 0.03
+        },
+        {
+          "itemId": "luski_smoczy_zebacza",
+          "chance": 0.04
+        },
+        {
+          "itemId": "serce_zebacza",
+          "chance": 0.05
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Ognisty jaszczur",
+      "levelReq": 64,
+      "defenseReq": 215,
+      "hp": 1370,
+      "exp": 13,
+      "drops": [
+        {
+          "itemId": "luski_ognistego_jaszczura",
+          "chance": 0.03
+        },
+        {
+          "itemId": "ogon_ognistego_jaszczura",
+          "chance": 0.04
+        },
+        {
+          "itemId": "zolc_ognista",
+          "chance": 0.05
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Szkielet goblin",
+      "levelReq": 67,
+      "defenseReq": 215,
+      "hp": 1640,
+      "exp": 14,
+      "drops": [
+        {
+          "itemId": "kosc_goblina",
+          "chance": 0.03
+        },
+        {
+          "itemId": "czaszka_goblina",
+          "chance": 0.04
+        },
+        {
+          "itemId": "rdza_ostrza",
+          "chance": 0.04
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Szkielet",
+      "levelReq": 70,
+      "defenseReq": 260,
+      "hp": 1610,
+      "exp": 14,
+      "drops": [
+        {
+          "itemId": "kosc",
+          "chance": 0.03
+        },
+        {
+          "itemId": "czaszka",
+          "chance": 0.04
+        },
+        {
+          "itemId": "proch_szkieletu",
+          "chance": 0.04
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Szkielet wojownik",
+      "levelReq": 73,
+      "defenseReq": 260,
+      "hp": 1930,
+      "exp": 15,
+      "drops": [
+        {
+          "itemId": "kosc_wojownika",
+          "chance": 0.03
+        },
+        {
+          "itemId": "czaszka_wojownika",
+          "chance": 0.04
+        },
+        {
+          "itemId": "rdza_zbroi",
+          "chance": 0.04
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Szkielet mag",
+      "levelReq": 76,
+      "defenseReq": 310,
+      "hp": 1870,
+      "exp": 15,
+      "drops": [
+        {
+          "itemId": "kosc_maga",
+          "chance": 0.03
+        },
+        {
+          "itemId": "czaszka_maga",
+          "chance": 0.04
+        },
+        {
+          "itemId": "rdzen_magiczny",
+          "chance": 0.04
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Lodowy golem",
+      "levelReq": 79,
+      "defenseReq": 310,
+      "hp": 2240,
+      "exp": 16,
+      "drops": [
+        {
+          "itemId": "krystalek_lodu",
+          "chance": 0.03
+        },
+        {
+          "itemId": "rdzen_lodowego_golema",
+          "chance": 0.04
+        },
+        {
+          "itemId": "lodowy_odlamek",
+          "chance": 0.04
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Wąż błotny",
+      "levelReq": 82,
+      "defenseReq": 365,
+      "hp": 2150,
+      "exp": 16,
+      "drops": [
+        {
+          "itemId": "skora_weza",
+          "chance": 0.03
+        },
+        {
+          "itemId": "jad_weza",
+          "chance": 0.04
+        },
+        {
+          "itemId": "zeby_weza",
+          "chance": 0.04
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Bagienny golem",
+      "levelReq": 85,
+      "defenseReq": 365,
+      "hp": 2580,
+      "exp": 17,
+      "drops": [
+        {
+          "itemId": "bloto_golema",
+          "chance": 0.03
+        },
+        {
+          "itemId": "rdzen_bagiennego_golema",
+          "chance": 0.04
+        },
+        {
+          "itemId": "szlam",
+          "chance": 0.04
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "name": "Ognisty golem",
+      "levelReq": 88,
+      "defenseReq": 425,
+      "hp": 2450,
+      "exp": 17,
+      "drops": [
+        {
+          "itemId": "rdzen_ognistego_golema",
+          "chance": 0.03
+        },
+        {
+          "itemId": "zar_golema",
+          "chance": 0.04
+        },
+        {
+          "itemId": "popiol_ognisty",
+          "chance": 0.04
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Jaszczuroczłek",
+      "levelReq": 91,
+      "defenseReq": 425,
+      "hp": 2940,
+      "exp": 18,
+      "drops": [
+        {
+          "itemId": "luski_jaszczuroczleka",
+          "chance": 0.03
+        },
+        {
+          "itemId": "kel_jaszczuroczleka",
+          "chance": 0.04
+        },
+        {
+          "itemId": "serce_jaszczuroczleka",
+          "chance": 0.04
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "name": "Poszukiwacz",
+      "levelReq": 94,
+      "defenseReq": 490,
+      "hp": 2770,
+      "exp": 18,
+      "drops": [
+        {
+          "itemId": "czulek_poszukiwacza",
+          "chance": 0.03
+        },
+        {
+          "itemId": "oko_poszukiwacza",
+          "chance": 0.03
+        },
+        {
+          "itemId": "jad_poszukiwacza",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Pan Cienia",
+      "levelReq": 97,
+      "defenseReq": 490,
+      "hp": 3320,
+      "exp": 19,
+      "drops": [
+        {
+          "itemId": "esencja_cienia",
+          "chance": 0.03
+        },
+        {
+          "itemId": "szpon_cienia",
+          "chance": 0.03
+        },
+        {
+          "itemId": "czarna_krew",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "name": "Cieniostwór",
+      "levelReq": 100,
+      "defenseReq": 490,
+      "hp": 3110,
+      "exp": 19,
+      "drops": [
+        {
+          "itemId": "esencja_cieniostwora",
+          "chance": 0.03
+        },
+        {
+          "itemId": "szpon_cieniostwora",
+          "chance": 0.03
+        },
+        {
+          "itemId": "czarna_krew",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "name": "Szkielet cieniostwora",
+      "levelReq": 103,
+      "defenseReq": 490,
+      "hp": 3730,
+      "exp": 20,
+      "drops": [
+        {
+          "itemId": "kosc_cieniostwora",
+          "chance": 0.03
+        },
+        {
+          "itemId": "czaszka_cieniostwora",
+          "chance": 0.03
+        },
+        {
+          "itemId": "cien_kosci",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "name": "Troll",
+      "levelReq": 106,
+      "defenseReq": 490,
+      "hp": 3470,
+      "exp": 20,
+      "drops": [
+        {
+          "itemId": "serce_trolla",
+          "chance": 0.03
+        },
+        {
+          "itemId": "skora_trolla",
+          "chance": 0.03
+        },
+        {
+          "itemId": "kel_trolla",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "name": "Demon",
+      "levelReq": 109,
+      "defenseReq": 490,
+      "hp": 4160,
+      "exp": 21,
+      "drops": [
+        {
+          "itemId": "serce_demona",
+          "chance": 0.03
+        },
+        {
+          "itemId": "rog_demona",
+          "chance": 0.03
+        },
+        {
+          "itemId": "esencja_demoniczna",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "name": "Ork elitarny",
+      "levelReq": 112,
+      "defenseReq": 490,
+      "hp": 3850,
+      "exp": 21,
+      "drops": [
+        {
+          "itemId": "ucho_orka",
+          "chance": 0.03
+        },
+        {
+          "itemId": "kel_orka",
+          "chance": 0.03
+        },
+        {
+          "itemId": "orkowa_runa",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "name": "Czarny troll",
+      "levelReq": 115,
+      "defenseReq": 490,
+      "hp": 4620,
+      "exp": 22,
+      "drops": [
+        {
+          "itemId": "serce_czarnego_trolla",
+          "chance": 0.03
+        },
+        {
+          "itemId": "skora_czarnego_trolla",
+          "chance": 0.03
+        },
+        {
+          "itemId": "kel_czarnego_trolla",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "name": "Książę demonów",
+      "levelReq": 118,
+      "defenseReq": 490,
+      "hp": 4250,
+      "exp": 22,
+      "drops": [
+        {
+          "itemId": "serce_ksiecia_demonow",
+          "chance": 0.03
+        },
+        {
+          "itemId": "rog_ksiecia_demonow",
+          "chance": 0.03
+        },
+        {
+          "itemId": "esencja_mocy",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "name": "Smok bagienny",
+      "levelReq": 121,
+      "defenseReq": 490,
+      "hp": 5100,
+      "exp": 23,
+      "drops": [
+        {
+          "itemId": "luski_smoka_bagiennego",
+          "chance": 0.02
+        },
+        {
+          "itemId": "serce_smoka",
+          "chance": 0.03
+        },
+        {
+          "itemId": "kel_smoka",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "name": "Smok kamienny",
+      "levelReq": 124,
+      "defenseReq": 490,
+      "hp": 4670,
+      "exp": 23,
+      "drops": [
+        {
+          "itemId": "luski_smoka_kamiennego",
+          "chance": 0.02
+        },
+        {
+          "itemId": "serce_smoka",
+          "chance": 0.03
+        },
+        {
+          "itemId": "kel_smoka",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "name": "Smok lodowy",
+      "levelReq": 127,
+      "defenseReq": 490,
+      "hp": 5600,
+      "exp": 24,
+      "drops": [
+        {
+          "itemId": "luski_smoka_lodowego",
+          "chance": 0.02
+        },
+        {
+          "itemId": "serce_smoka",
+          "chance": 0.03
+        },
+        {
+          "itemId": "kel_smoka",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "name": "Smok ognisty",
+      "levelReq": 130,
+      "defenseReq": 490,
+      "hp": 6070,
+      "exp": 24,
+      "drops": [
+        {
+          "itemId": "luski_smoka_ognistego",
+          "chance": 0.02
+        },
+        {
+          "itemId": "serce_smoka",
+          "chance": 0.03
+        },
+        {
+          "itemId": "kel_smoka",
+          "chance": 0.03
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "name": "Smok ożywieniec",
+      "levelReq": 133,
+      "defenseReq": 490,
+      "hp": 6540,
+      "exp": 25,
+      "drops": [
+        {
+          "itemId": "luski_smoka_ozywience",
+          "chance": 0.01
+        },
+        {
+          "itemId": "serce_smoka",
+          "chance": 0.02
+        },
+        {
+          "itemId": "kel_smoka",
+          "chance": 0.03
+        },
+        {
+          "itemId": "kosci_smoka",
+          "chance": 0.04
+        }
+      ]
+    }
+  ],
+  "weapons": [
+    {
+      "id": "kij",
+      "name": "Kij",
+      "damage": 2,
+      "price": 100
+    },
+    {
+      "id": "maczuga",
+      "name": "Maczuga",
+      "damage": 3,
+      "price": 250
+    },
+    {
+      "id": "krotki_miecz",
+      "name": "Krótki miecz",
+      "damage": 6,
+      "price": 600
+    },
+    {
+      "id": "sztylet",
+      "name": "Sztylet",
+      "damage": 8,
+      "price": 1000
+    },
+    {
+      "id": "tasak",
+      "name": "Tasak",
+      "damage": 12,
+      "price": 1600
+    },
+    {
+      "id": "falchion",
+      "name": "Falchion",
+      "damage": 16,
+      "price": 2500
+    },
+    {
+      "id": "miecz_straznika",
+      "name": "Miecz strażnika",
+      "damage": 20,
+      "price": 4000
+    },
+    {
+      "id": "rapier",
+      "name": "Rapier",
+      "damage": 26,
+      "price": 6000
+    },
+    {
+      "id": "dlugi_miecz",
+      "name": "Długi miecz",
+      "damage": 32,
+      "price": 9000
+    },
+    {
+      "id": "topor_bojowy",
+      "name": "Topór bojowy",
+      "damage": 38,
+      "price": 13000
+    },
+    {
+      "id": "miecz_najemnika",
+      "name": "Miecz najemnika",
+      "damage": 46,
+      "price": 19000
+    },
+    {
+      "id": "ostrze_orkowe",
+      "name": "Ostrze orkowe",
+      "damage": 54,
+      "price": 28000
+    },
+    {
+      "id": "el_bastardo",
+      "name": "El Bastardo",
+      "damage": 62,
+      "price": 42000
+    },
+    {
+      "id": "miecz_paladyna",
+      "name": "Miecz paladyna",
+      "damage": 72,
+      "price": 62000
+    },
+    {
+      "id": "zemsta_wojownika",
+      "name": "Zemsta wojownika",
+      "damage": 82,
+      "price": 90000
+    },
+    {
+      "id": "katowski_topor",
+      "name": "Katowski topór",
+      "damage": 92,
+      "price": 130000
+    },
+    {
+      "id": "mistrzowski_miecz",
+      "name": "Mistrzowski miecz",
+      "damage": 104,
+      "price": 185000
+    },
+    {
+      "id": "gniew_innosa",
+      "name": "Gniew Innosa",
+      "damage": 116,
+      "price": 260000
+    },
+    {
+      "id": "zabojca_orkow",
+      "name": "Zabójca orków",
+      "damage": 128,
+      "price": 360000
+    },
+    {
+      "id": "swiety_egzekutor",
+      "name": "Święty egzekutor",
+      "damage": 142,
+      "price": 500000
+    },
+    {
+      "id": "szpon_beliara",
+      "name": "Szpon Beliara",
+      "damage": 156,
+      "price": 700000
+    }
+  ],
+  "armors": [
+    {
+      "id": "ubranie_chlopa",
+      "name": "Ubranie chłopa",
+      "defense": 5,
+      "price": 50
+    },
+    {
+      "id": "ubranie_obywatela",
+      "name": "Ubranie obywatela",
+      "defense": 10,
+      "price": 150
+    },
+    {
+      "id": "skorzana_zbroja",
+      "name": "Skórzana zbroja",
+      "defense": 20,
+      "price": 400
+    },
+    {
+      "id": "lekka_zbroja_najemnika",
+      "name": "Lekka zbroja najemnika",
+      "defense": 35,
+      "price": 800
+    },
+    {
+      "id": "lekka_zbroja_straznika",
+      "name": "Lekka zbroja strażnika",
+      "defense": 50,
+      "price": 1200
+    },
+    {
+      "id": "lekka_szata_nowicjusza",
+      "name": "Lekka szata nowicjusza",
+      "defense": 65,
+      "price": 1800
+    },
+    {
+      "id": "zbroja_pirata",
+      "name": "Zbroja pirata",
+      "defense": 85,
+      "price": 2800
+    },
+    {
+      "id": "srednia_zbroja_najemnika",
+      "name": "Średnia zbroja najemnika",
+      "defense": 110,
+      "price": 4500
+    },
+    {
+      "id": "srednia_zbroja_straznika",
+      "name": "Średnia zbroja strażnika",
+      "defense": 140,
+      "price": 7000
+    },
+    {
+      "id": "szata_maga_ognia",
+      "name": "Szata maga ognia",
+      "defense": 175,
+      "price": 11000
+    },
+    {
+      "id": "ciezka_zbroja_najemnika",
+      "name": "Ciężka zbroja najemnika",
+      "defense": 215,
+      "price": 17000
+    },
+    {
+      "id": "ciezka_zbroja_straznika",
+      "name": "Ciężka zbroja strażnika",
+      "defense": 260,
+      "price": 26000
+    },
+    {
+      "id": "lekka_zbroja_lowcy_smokow",
+      "name": "Lekka zbroja łowcy smoków",
+      "defense": 310,
+      "price": 40000
+    },
+    {
+      "id": "ciezka_szata_maga_ognia",
+      "name": "Ciężka szata maga ognia",
+      "defense": 365,
+      "price": 60000
+    },
+    {
+      "id": "ciezka_zbroja_lowcy_smokow",
+      "name": "Ciężka zbroja łowcy smoków",
+      "defense": 425,
+      "price": 90000
+    },
+    {
+      "id": "pancerz_z_magicznej_rudy",
+      "name": "Pancerz z magicznej rudy",
+      "defense": 490,
+      "price": 140000
+    }
+  ],
+  "rings": [
+    {
+      "id": "pierscien_sily",
+      "name": "Pierścień siły",
+      "damageBonus": 5,
+      "price": 300
+    },
+    {
+      "id": "pierscien_potegi",
+      "name": "Pierścień Potęgi",
+      "damageBonus": 8,
+      "price": 600
+    },
+    {
+      "id": "pierscien_wladzy",
+      "name": "Pierścień Władzy",
+      "damageBonus": 12,
+      "price": 1000
+    },
+    {
+      "id": "pierscien_zahartowany",
+      "name": "Pierścień Kopacza",
+      "damageBonus": 14,
+      "price": 1400
+    },
+    {
+      "id": "pierscien_kutego_zelaza",
+      "name": "Pierścień Kowala",
+      "damageBonus": 17,
+      "price": 1900
+    },
+    {
+      "id": "pierscien_mistrza_kuzni",
+      "name": "Pierścień Mistrza",
+      "damageBonus": 20,
+      "price": 2600
+    },
+    {
+      "id": "pierscien_czarnego_zelaza",
+      "name": "Pierścień Zarządcy",
+      "damageBonus": 23,
+      "price": 3500
+    },
+    {
+      "id": "pierscien_straznika_kopalni",
+      "name": "Pierścień Wojny",
+      "damageBonus": 26,
+      "price": 4600
+    },
+    {
+      "id": "pierscien_komandora",
+      "name": "Pierścień Barona",
+      "damageBonus": 30,
+      "price": 6000
+    },
+    {
+      "id": "pierscien_wladcy_rudy",
+      "name": "Pierścień Magnata",
+      "damageBonus": 34,
+      "price": 8000
+    }
+  ],
+  "amulets": [
+    {
+      "id": "amulet_giganta",
+      "name": "Amulet Giganta",
+      "damageBonus": 5,
+      "price": 300
+    },
+    {
+      "id": "amulet_tytana",
+      "name": "Amulet Tytana",
+      "damageBonus": 8,
+      "price": 600
+    },
+    {
+      "id": "amulet_niezlomnego",
+      "name": "Amulet Niezłomnego",
+      "damageBonus": 12,
+      "price": 1000
+    },
+    {
+      "id": "amulet_hartownika",
+      "name": "Amulet Kuźni",
+      "damageBonus": 14,
+      "price": 1400
+    },
+    {
+      "id": "amulet_zelaznej_woli",
+      "name": "Amulet Nieugiętego",
+      "damageBonus": 17,
+      "price": 1900
+    },
+    {
+      "id": "amulet_mistrza_zelaza",
+      "name": "Amulet Żelaznego Serca",
+      "damageBonus": 20,
+      "price": 2600
+    },
+    {
+      "id": "amulet_czarnej_iskry",
+      "name": "Amulet Czarnego Ognia",
+      "damageBonus": 23,
+      "price": 3500
+    },
+    {
+      "id": "amulet_straznika_bariery",
+      "name": "Amulet Bariery",
+      "damageBonus": 26,
+      "price": 4600
+    },
+    {
+      "id": "amulet_starego_obozu",
+      "name": "Amulet Najemnika",
+      "damageBonus": 30,
+      "price": 6000
+    },
+    {
+      "id": "amulet_sniacego",
+      "name": "Amulet Śniącego",
+      "damageBonus": 34,
+      "price": 8000
+    }
+  ],
+  "belts": [
+    {
+      "id": "pas_wedrowca",
+      "name": "Pas wędrowca",
+      "damageBonus": 10,
+      "price": 500
+    },
+    {
+      "id": "pas_straznika",
+      "name": "Pas strażnika",
+      "damageBonus": 14,
+      "price": 800
+    },
+    {
+      "id": "pas_gladiatora",
+      "name": "Pas gladiatora",
+      "damageBonus": 20,
+      "price": 1200
+    },
+    {
+      "id": "pas_zahartowany",
+      "name": "Pas Minentalu",
+      "damageBonus": 23,
+      "price": 1700
+    },
+    {
+      "id": "pas_zelaznego_lancucha",
+      "name": "Pas Hutnika",
+      "damageBonus": 27,
+      "price": 2400
+    },
+    {
+      "id": "pas_kutego_zelaza",
+      "name": "Pas Kutego Żelaza",
+      "damageBonus": 31,
+      "price": 3300
+    },
+    {
+      "id": "pas_czarnego_zelaza",
+      "name": "Pas Czarnej Stali",
+      "damageBonus": 35,
+      "price": 4400
+    },
+    {
+      "id": "pas_runicznego_zelaza",
+      "name": "Pas Runiczny",
+      "damageBonus": 39,
+      "price": 5800
+    },
+    {
+      "id": "pas_mistrza_kopalni",
+      "name": "Pas Zbrojmistrza",
+      "damageBonus": 43,
+      "price": 7500
+    },
+    {
+      "id": "pas_wladcy_bariery",
+      "name": "Pas Wyzwolenia",
+      "damageBonus": 48,
+      "price": 10000
+    }
+  ],
+  "items": {
+    "pancerz_chrzaszcza": {
+      "name": "Pancerz chrząszcza",
+      "price": 3
+    },
+    "zadlo_chrzaszcza": {
+      "name": "Żądło chrząszcza",
+      "price": 2
+    },
+    "mieso_owcy": {
+      "name": "Mięso z owcy",
+      "price": 3
+    },
+    "skora_owcy": {
+      "name": "Skóra owcy",
+      "price": 4
+    },
+    "welna": {
+      "name": "Wełna",
+      "price": 3
+    },
+    "mieso_wilka": {
+      "name": "Mięso z wilka",
+      "price": 5
+    },
+    "skora_wilka": {
+      "name": "Skóra z wilka",
+      "price": 6
+    },
+    "kel_wilka": {
+      "name": "Kieł wilka",
+      "price": 5
+    },
+    "kly_wilka": {
+      "name": "Kły wilka",
+      "price": 6
+    },
+    "mieso_szczura": {
+      "name": "Mięso szczura",
+      "price": 4
+    },
+    "kly_szczura": {
+      "name": "Kły szczura",
+      "price": 5
+    },
+    "ogon_szczura": {
+      "name": "Ogon szczura",
+      "price": 4
+    },
+    "ucho_goblina": {
+      "name": "Ucho goblina",
+      "price": 7
+    },
+    "pazur_goblina": {
+      "name": "Pazur goblina",
+      "price": 6
+    },
+    "mala_maczuga": {
+      "name": "Mała maczuga",
+      "price": 8
+    },
+    "zeby_kretoszczura": {
+      "name": "Zęby kretoszczura",
+      "price": 8
+    },
+    "skora_kretoszczura": {
+      "name": "Skóra kretoszczura",
+      "price": 9
+    },
+    "kel_kretoszczura": {
+      "name": "Kieł kretoszczura",
+      "price": 8
+    },
+    "futro_szczura": {
+      "name": "Futro szczura",
+      "price": 7
+    },
+    "serce_bestii": {
+      "name": "Serce polnej bestii",
+      "price": 12
+    },
+    "skora_bestii": {
+      "name": "Skóra bestii",
+      "price": 10
+    },
+    "kel_bestii": {
+      "name": "Kieł bestii",
+      "price": 11
+    },
+    "kly_krwiopijcy": {
+      "name": "Kły krwiopijcy",
+      "price": 14
+    },
+    "skrzydlo_krwiopijcy": {
+      "name": "Skrzydło krwiopijcy",
+      "price": 13
+    },
+    "krew_krwiopijcy": {
+      "name": "Krew krwiopijcy",
+      "price": 12
+    },
+    "piora_scierwojada": {
+      "name": "Pióra ścierwojada",
+      "price": 14
+    },
+    "szpony_scierwojada": {
+      "name": "Szpony ścierwojada",
+      "price": 15
+    },
+    "dziob_scierwojada": {
+      "name": "Dziób ścierwojada",
+      "price": 13
+    },
+    "luski_topielca": {
+      "name": "Łuski topielca",
+      "price": 17
+    },
+    "blona_topielca": {
+      "name": "Błona topielca",
+      "price": 16
+    },
+    "zeby_topielca": {
+      "name": "Zęby topielca",
+      "price": 15
+    },
+    "luski_jaszczura": {
+      "name": "Łuski jaszczura",
+      "price": 18
+    },
+    "kel_jaszczura": {
+      "name": "Kieł jaszczura",
+      "price": 17
+    },
+    "serce_jaszczura": {
+      "name": "Serce jaszczura",
+      "price": 16
+    },
+    "zadlo_pelzacza": {
+      "name": "Żądło pełzacza",
+      "price": 20
+    },
+    "pancerz_pelzacza": {
+      "name": "Pancerz pełzacza",
+      "price": 21
+    },
+    "kwas_pelzacza": {
+      "name": "Kwas pełzacza",
+      "price": 19
+    },
+    "ucho_goblina_w": {
+      "name": "Ucho goblina wojownika",
+      "price": 22
+    },
+    "tarczka_goblina": {
+      "name": "Tarczka goblina",
+      "price": 23
+    },
+    "noz_goblina": {
+      "name": "Nóż goblina",
+      "price": 21
+    },
+    "ucho_czarnego_goblina": {
+      "name": "Ucho czarnego goblina",
+      "price": 25
+    },
+    "pazur_czarnego_goblina": {
+      "name": "Pazur czarnego goblina",
+      "price": 24
+    },
+    "krew_goblina": {
+      "name": "Krew goblina",
+      "price": 22
+    },
+    "kel_warga": {
+      "name": "Kieł warga",
+      "price": 27
+    },
+    "futro_warga": {
+      "name": "Futro warga",
+      "price": 28
+    },
+    "serce_warga": {
+      "name": "Serce warga",
+      "price": 26
+    },
+    "piora_harpii": {
+      "name": "Pióra harpii",
+      "price": 30
+    },
+    "szpony_harpii": {
+      "name": "Szpony harpii",
+      "price": 31
+    },
+    "serce_harpii": {
+      "name": "Serce harpii",
+      "price": 29
+    },
+    "odlamek_kamiennego_golema": {
+      "name": "Odłamek kamiennego golema",
+      "price": 33
+    },
+    "rdzen_kamiennego_golema": {
+      "name": "Rdzeń kamiennego golema",
+      "price": 40
+    },
+    "zeby_zebacza": {
+      "name": "Zęby zębacza",
+      "price": 35
+    },
+    "skora_zebacza": {
+      "name": "Skóra zębacza",
+      "price": 34
+    },
+    "ogon_zebacza": {
+      "name": "Ogon zębacza",
+      "price": 33
+    },
+    "zeby_smoczy_zebacza": {
+      "name": "Zęby smoczy zębacza",
+      "price": 40
+    },
+    "luski_smoczy_zebacza": {
+      "name": "Łuski smoczy zębacza",
+      "price": 38
+    },
+    "serce_zebacza": {
+      "name": "Serce zębacza",
+      "price": 42
+    },
+    "luski_ognistego_jaszczura": {
+      "name": "Łuski ognistego jaszczura",
+      "price": 44
+    },
+    "ogon_ognistego_jaszczura": {
+      "name": "Ogon ognistego jaszczura",
+      "price": 43
+    },
+    "zolc_ognista": {
+      "name": "Żółć ognista",
+      "price": 50
+    },
+    "kosc_goblina": {
+      "name": "Kość goblina",
+      "price": 45
+    },
+    "czaszka_goblina": {
+      "name": "Czaszka goblina",
+      "price": 47
+    },
+    "rdza_ostrza": {
+      "name": "Rdza ostrza",
+      "price": 42
+    },
+    "kosc": {
+      "name": "Kość",
+      "price": 48
+    },
+    "czaszka": {
+      "name": "Czaszka",
+      "price": 50
+    },
+    "proch_szkieletu": {
+      "name": "Proch szkieletu",
+      "price": 45
+    },
+    "kosc_wojownika": {
+      "name": "Kość wojownika",
+      "price": 55
+    },
+    "czaszka_wojownika": {
+      "name": "Czaszka wojownika",
+      "price": 57
+    },
+    "rdza_zbroi": {
+      "name": "Rdza zbroi",
+      "price": 52
+    },
+    "kosc_maga": {
+      "name": "Kość maga",
+      "price": 58
+    },
+    "czaszka_maga": {
+      "name": "Czaszka maga",
+      "price": 60
+    },
+    "rdzen_magiczny": {
+      "name": "Rdzeń magiczny",
+      "price": 65
+    },
+    "krystalek_lodu": {
+      "name": "Kryształek lodu",
+      "price": 62
+    },
+    "rdzen_lodowego_golema": {
+      "name": "Rdzeń lodowego golema",
+      "price": 75
+    },
+    "lodowy_odlamek": {
+      "name": "Lodowy odłamek",
+      "price": 60
+    },
+    "skora_weza": {
+      "name": "Skóra węża",
+      "price": 68
+    },
+    "jad_weza": {
+      "name": "Jad węża",
+      "price": 72
+    },
+    "zeby_weza": {
+      "name": "Zęby węża",
+      "price": 65
+    },
+    "bloto_golema": {
+      "name": "Błoto golema",
+      "price": 70
+    },
+    "rdzen_bagiennego_golema": {
+      "name": "Rdzeń bagiennego golema",
+      "price": 85
+    },
+    "szlam": {
+      "name": "Szlam",
+      "price": 65
+    },
+    "rdzen_ognistego_golema": {
+      "name": "Rdzeń ognistego golema",
+      "price": 90
+    },
+    "zar_golema": {
+      "name": "Żar golema",
+      "price": 78
+    },
+    "popiol_ognisty": {
+      "name": "Popiół ognisty",
+      "price": 72
+    },
+    "luski_jaszczuroczleka": {
+      "name": "Łuski jaszczuroczłeka",
+      "price": 82
+    },
+    "kel_jaszczuroczleka": {
+      "name": "Kieł jaszczuroczłeka",
+      "price": 80
+    },
+    "serce_jaszczuroczleka": {
+      "name": "Serce jaszczuroczłeka",
+      "price": 88
+    },
+    "czulek_poszukiwacza": {
+      "name": "Czułek poszukiwacza",
+      "price": 90
+    },
+    "oko_poszukiwacza": {
+      "name": "Oko poszukiwacza",
+      "price": 95
+    },
+    "jad_poszukiwacza": {
+      "name": "Jad poszukiwacza",
+      "price": 88
+    },
+    "esencja_cienia": {
+      "name": "Esencja cienia",
+      "price": 105
+    },
+    "szpon_cienia": {
+      "name": "Szpon cienia",
+      "price": 100
+    },
+    "czarna_krew": {
+      "name": "Czarna krew",
+      "price": 95
+    },
+    "esencja_cieniostwora": {
+      "name": "Esencja cieniostwora",
+      "price": 110
+    },
+    "szpon_cieniostwora": {
+      "name": "Szpon cieniostwora",
+      "price": 108
+    },
+    "kosc_cieniostwora": {
+      "name": "Kość cieniostwora",
+      "price": 112
+    },
+    "czaszka_cieniostwora": {
+      "name": "Czaszka cieniostwora",
+      "price": 115
+    },
+    "cien_kosci": {
+      "name": "Cień kości",
+      "price": 105
+    },
+    "serce_trolla": {
+      "name": "Serce trolla",
+      "price": 125
+    },
+    "skora_trolla": {
+      "name": "Skóra trolla",
+      "price": 118
+    },
+    "kel_trolla": {
+      "name": "Kieł trolla",
+      "price": 120
+    },
+    "serce_demona": {
+      "name": "Serce demona",
+      "price": 140
+    },
+    "rog_demona": {
+      "name": "Róg demona",
+      "price": 135
+    },
+    "esencja_demoniczna": {
+      "name": "Esencja demoniczna",
+      "price": 130
+    },
+    "ucho_orka": {
+      "name": "Ucho orka",
+      "price": 128
+    },
+    "kel_orka": {
+      "name": "Kieł orka",
+      "price": 132
+    },
+    "orkowa_runa": {
+      "name": "Orkowa runa",
+      "price": 145
+    },
+    "serce_czarnego_trolla": {
+      "name": "Serce czarnego trolla",
+      "price": 155
+    },
+    "skora_czarnego_trolla": {
+      "name": "Skóra czarnego trolla",
+      "price": 148
+    },
+    "kel_czarnego_trolla": {
+      "name": "Kieł czarnego trolla",
+      "price": 150
+    },
+    "serce_ksiecia_demonow": {
+      "name": "Serce księcia demonów",
+      "price": 180
+    },
+    "rog_ksiecia_demonow": {
+      "name": "Róg księcia demonów",
+      "price": 170
+    },
+    "esencja_mocy": {
+      "name": "Esencja mocy",
+      "price": 165
+    },
+    "luski_smoka_bagiennego": {
+      "name": "Łuski smoka bagiennego",
+      "price": 185
+    },
+    "serce_smoka": {
+      "name": "Serce smoka",
+      "price": 220
+    },
+    "kel_smoka": {
+      "name": "Kieł smoka",
+      "price": 200
+    },
+    "luski_smoka_kamiennego": {
+      "name": "Łuski smoka kamiennego",
+      "price": 190
+    },
+    "luski_smoka_lodowego": {
+      "name": "Łuski smoka lodowego",
+      "price": 195
+    },
+    "luski_smoka_ognistego": {
+      "name": "Łuski smoka ognistego",
+      "price": 200
+    },
+    "luski_smoka_ozywience": {
+      "name": "Łuski smoka ożywieńca",
+      "price": 210
+    },
+    "kosci_smoka": {
+      "name": "Kości smoka",
+      "price": 240
+    },
+    "nasiona_jagod": {
+      "name": "Nasiona jagód",
+      "price": 0
+    },
+    "nasiona_bagiennego_ziela": {
+      "name": "Nasiona bagiennego ziela",
+      "price": 0
+    },
+    "nasiona_czarnego_ziela": {
+      "name": "Nasiona czarnego ziela",
+      "price": 0
+    },
+    "jagoda": {
+      "name": "Jagoda",
+      "price": 5
+    },
+    "bagienne_ziele": {
+      "name": "Bagienne ziele",
+      "price": 10
+    },
+    "czarne_ziele": {
+      "name": "Czarne ziele",
+      "price": 15
+    },
+    "mikstura_lowcy": {
+      "name": "Mikstura Łowcy",
+      "price": 50
+    },
+    "mikstura_wartownika": {
+      "name": "Mikstura Wartownika",
+      "price": 50
+    },
+    "mikstura_wzrostu": {
+      "name": "Mikstura Wzrostu",
+      "price": 50
+    },
+    "brylka_rudy": {
+      "name": "Bryłka rudy",
+      "price": 5
+    },
+    "brylka_zlota": {
+      "name": "Bryłka złota",
+      "price": 5
+    },
+    "brylka_siarki": {
+      "name": "Bryłka siarki",
+      "price": 5
+    },
+    "brylka_wegla": {
+      "name": "Bryłka węgla",
+      "price": 5
+    },
+    "podpalka": {
+      "name": "Podpałka",
+      "price": 30,
+      "noSell": true
+    },
+    "spoiwo": {
+      "name": "Spoiwo",
+      "price": 30,
+      "noSell": true
+    },
+    "magiczny_klejnot": {
+      "name": "Magiczny klejnot",
+      "price": 30,
+      "noSell": true
+    },
+    "element_bizuterii": {
+      "name": "Element biżuterii",
+      "price": 30,
+      "noSell": true
+    },
+    "pierscien_sily": {
+      "name": "Pierścień siły",
+      "price": 300,
+      "noSell": true
+    },
+    "pierscien_potegi": {
+      "name": "Pierścień Potęgi",
+      "price": 600,
+      "noSell": true
+    },
+    "pierscien_wladzy": {
+      "name": "Pierścień Władzy",
+      "price": 1000,
+      "noSell": true
+    },
+    "amulet_giganta": {
+      "name": "Amulet Giganta",
+      "price": 300,
+      "noSell": true
+    },
+    "amulet_tytana": {
+      "name": "Amulet Tytana",
+      "price": 600,
+      "noSell": true
+    },
+    "amulet_niezlomnego": {
+      "name": "Amulet Niezłomnego",
+      "price": 1000,
+      "noSell": true
+    },
+    "klamra": {
+      "name": "Klamra",
+      "price": 50,
+      "noSell": true
+    },
+    "garbowana_skora": {
+      "name": "Garbowana skóra",
+      "price": 100
+    },
+    "wzmacniana_skora": {
+      "name": "Wzmacniana skóra",
+      "price": 150
+    },
+    "twarda_skora": {
+      "name": "Twarda skóra",
+      "price": 200
+    },
+    "pas_wedrowca": {
+      "name": "Pas wędrowca",
+      "price": 500,
+      "noSell": true
+    },
+    "pas_straznika": {
+      "name": "Pas strażnika",
+      "price": 800,
+      "noSell": true
+    },
+    "pas_gladiatora": {
+      "name": "Pas gladiatora",
+      "price": 1200,
+      "noSell": true
+    },
+    "mikstura_kopacza": {
+      "name": "Mikstura Kopacza",
+      "price": 50
+    },
+    "zloty_puchar": {
+      "name": "Złoty Puchar",
+      "price": 100
+    },
+    "brylka_zelaza": {
+      "name": "Bryłka żelaza",
+      "price": 8
+    },
+    "brylka_czarnej_rudy": {
+      "name": "Bryłka czarnej rudy",
+      "price": 12
+    },
+    "zelazna_sztabka": {
+      "name": "Żelazna sztabka",
+      "price": 50,
+      "noSell": true
+    },
+    "czarny_ksztaltek": {
+      "name": "Czarny odlew",
+      "price": 80,
+      "noSell": true
+    },
+    "pierscien_zahartowany": {
+      "name": "Pierścień Kopacza",
+      "price": 1400,
+      "noSell": true
+    },
+    "pierscien_kutego_zelaza": {
+      "name": "Pierścień Kowala",
+      "price": 1900,
+      "noSell": true
+    },
+    "pierscien_mistrza_kuzni": {
+      "name": "Pierścień Mistrza",
+      "price": 2600,
+      "noSell": true
+    },
+    "pierscien_czarnego_zelaza": {
+      "name": "Pierścień Zarządcy",
+      "price": 3500,
+      "noSell": true
+    },
+    "pierscien_straznika_kopalni": {
+      "name": "Pierścień Wojny",
+      "price": 4600,
+      "noSell": true
+    },
+    "pierscien_komandora": {
+      "name": "Pierścień Barona",
+      "price": 6000,
+      "noSell": true
+    },
+    "pierscien_wladcy_rudy": {
+      "name": "Pierścień Magnata",
+      "price": 8000,
+      "noSell": true
+    },
+    "amulet_hartownika": {
+      "name": "Amulet Kuźni",
+      "price": 1400,
+      "noSell": true
+    },
+    "amulet_zelaznej_woli": {
+      "name": "Amulet Nieugiętego",
+      "price": 1900,
+      "noSell": true
+    },
+    "amulet_mistrza_zelaza": {
+      "name": "Amulet Żelaznego Serca",
+      "price": 2600,
+      "noSell": true
+    },
+    "amulet_czarnej_iskry": {
+      "name": "Amulet Czarnego Ognia",
+      "price": 3500,
+      "noSell": true
+    },
+    "amulet_straznika_bariery": {
+      "name": "Amulet Bariery",
+      "price": 4600,
+      "noSell": true
+    },
+    "amulet_starego_obozu": {
+      "name": "Amulet Najemnika",
+      "price": 6000,
+      "noSell": true
+    },
+    "amulet_sniacego": {
+      "name": "Amulet Śniącego",
+      "price": 8000,
+      "noSell": true
+    },
+    "pas_zahartowany": {
+      "name": "Pas Minentalu",
+      "price": 1700,
+      "noSell": true
+    },
+    "pas_zelaznego_lancucha": {
+      "name": "Pas Hutnika",
+      "price": 2400,
+      "noSell": true
+    },
+    "pas_kutego_zelaza": {
+      "name": "Pas Kutego Żelaza",
+      "price": 3300,
+      "noSell": true
+    },
+    "pas_czarnego_zelaza": {
+      "name": "Pas Czarnej Stali",
+      "price": 4400,
+      "noSell": true
+    },
+    "pas_runicznego_zelaza": {
+      "name": "Pas Runiczny",
+      "price": 5800,
+      "noSell": true
+    },
+    "pas_mistrza_kopalni": {
+      "name": "Pas Zbrojmistrza",
+      "price": 7500,
+      "noSell": true
+    },
+    "pas_wladcy_bariery": {
+      "name": "Pas Wyzwolenia",
+      "price": 10000,
+      "noSell": true
+    },
+    "wywar_zielarza": {
+      "name": "Wywar Zielarza",
+      "price": 80
+    },
+    "ziele_lecznicze": {
+      "name": "Ziele lecznicze",
+      "price": 6,
+      "noAutoSell": true
+    },
+    "mech_lesny": {
+      "name": "Mech leśny",
+      "price": 4,
+      "noAutoSell": true
+    },
+    "jadowita_jagoda": {
+      "name": "Jadowita jagoda",
+      "price": 8,
+      "noAutoSell": true
+    },
+    "korzenie_lecznicze": {
+      "name": "Korzenie lecznicze",
+      "price": 7,
+      "noAutoSell": true
+    },
+    "torfowiec": {
+      "name": "Torfowiec",
+      "price": 9,
+      "noAutoSell": true
+    },
+    "bagienne_kwiaty": {
+      "name": "Bagienne kwiaty",
+      "price": 12,
+      "noAutoSell": true
+    },
+    "korzenie_gorcze": {
+      "name": "Korzenie gorczycowe",
+      "price": 15,
+      "noAutoSell": true
+    },
+    "gorska_lawenda": {
+      "name": "Górska lawenda",
+      "price": 18,
+      "noAutoSell": true
+    },
+    "mglista_ros": {
+      "name": "Mglista rosa",
+      "price": 22,
+      "noAutoSell": true
+    },
+    "cienistrawa": {
+      "name": "Cienistrawa",
+      "price": 30,
+      "noAutoSell": true
+    },
+    "wywar_pogromcy": {
+      "name": "Wywar Pogromcy",
+      "price": 100,
+      "noSell": true
+    },
+    "medal_bitewny": {
+      "name": "Medal Bitewny",
+      "price": 1000,
+      "noSell": true
+    }
+  }
+}
