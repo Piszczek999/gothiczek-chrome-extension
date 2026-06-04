@@ -1,0 +1,28 @@
+{
+  "wars": [
+    {
+      "id": "mpy40shmqudpg",
+      "attackerCampId": "new",
+      "attackerCampName": "Nowy Obóz",
+      "defenderCampId": "swamp",
+      "defenderCampName": "Obóz na Bagnie",
+      "status": "pending",
+      "declaredAt": 1780493773882,
+      "acceptedAt": null,
+      "countdownEndsAt": null,
+      "attackerPlayers": [],
+      "defenderPlayers": [],
+      "attackerConfirmedCount": 0,
+      "defenderConfirmedCount": 0,
+      "iAmAttacker": true,
+      "iAmJoined": false,
+      "myConfirmed": false,
+      "myStyle": null
+    }
+  ],
+  "history": [],
+  "wins": 3,
+  "losses": 2,
+  "battleCooldownUntil": 1780493436939,
+  "declCooldownUntil": 0
+}

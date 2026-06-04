@@ -295,6 +295,19 @@ const App = (function () {
     "pas_wladcy_bariery",
   ]);
 
+  App.FORAGING_IDS = new Set([
+    "ziele_lecznicze",
+    "mech_lesny",
+    "jadowita_jagoda",
+    "korzenie_lecznicze",
+    "torfowiec",
+    "bagienne_kwiaty",
+    "korzenie_gorcze",
+    "gorska_lawenda",
+    "mglista_ros",
+    "cienistrawa",
+  ]);
+
   App.MONSTER_GIF_MAP = {
     0: "/potwory/chrzaszcz.gif",
     1: "/potwory/owca.gif",
@@ -343,14 +356,31 @@ const App = (function () {
     39: "/potwory/ksiaze_demonow.gif",
   };
 
-  App.getGifMonsters = function () {
-    return localStorage.getItem("mg_gif_monsters") === "1";
+  App.MONSTER_PNG_MAP = (function () {
+    var m = {};
+    Object.keys(App.MONSTER_GIF_MAP).forEach(function (k) {
+      m[k] = App.MONSTER_GIF_MAP[k].replace(/\.gif$/, ".png");
+    });
+    return m;
+  })();
+
+  App.getMonsterMode = function () {
+    var v = localStorage.getItem("mg_monster_mode");
+    return v === "animated" || v === "new" ? v : "classic";
   };
 
-  App.setGifMonsters = function (enabled) {
-    localStorage.setItem("mg_gif_monsters", enabled ? "1" : "0");
-    var cb = document.getElementById("toggle-gif-monsters");
-    if (cb) cb.checked = !!enabled;
+  App.setMonsterMode = function (mode) {
+    if (mode !== "classic" && mode !== "animated" && mode !== "new")
+      mode = "classic";
+    localStorage.setItem("mg_monster_mode", mode);
+    var btns = document.querySelectorAll("[data-monster-mode]");
+    btns.forEach(function (b) {
+      var active = b.getAttribute("data-monster-mode") === mode;
+      b.style.border =
+        "1px solid " + (active ? "var(--gold)" : "var(--border)");
+      b.style.background = active ? "rgba(200,160,60,0.12)" : "transparent";
+      b.style.color = active ? "var(--gold)" : "var(--text3)";
+    });
     App.renderMonsters();
     App.renderActivityDisplay();
     var token = localStorage.getItem("mg_token");
@@ -361,7 +391,7 @@ const App = (function () {
           "Content-Type": "application/json",
           Authorization: "Bearer " + token,
         },
-        body: JSON.stringify({ key: "gif_monsters", value: !!enabled }),
+        body: JSON.stringify({ key: "monster_mode", value: mode }),
       }).catch(function () {});
     }
   };
@@ -389,7 +419,14 @@ const App = (function () {
 
   App.getMonsterImg = function (monsterId, forActivity) {
     var id = parseInt(monsterId) || 0;
-    if (App.getGifMonsters() && App.MONSTER_GIF_MAP[id]) {
+    var mode = App.getMonsterMode();
+    var map =
+      mode === "animated"
+        ? App.MONSTER_GIF_MAP
+        : mode === "new"
+          ? App.MONSTER_PNG_MAP
+          : null;
+    if (map && map[id]) {
       var size = forActivity ? 90 : 80;
       var centeredIds = new Set([
         0, 1, 17, 18, 23, 24, 26, 28, 29, 30, 32, 34, 35, 36, 38, 39, 40, 41,
@@ -398,7 +435,7 @@ const App = (function () {
       var centered = centeredIds.has(id) ? " monster-gif-center" : "";
       return (
         '<img src="' +
-        App.MONSTER_GIF_MAP[id] +
+        map[id] +
         '" class="monster-gif' +
         centered +
         (forActivity ? " monster-gif-lg" : "") +
@@ -517,10 +554,14 @@ const App = (function () {
     errEl.textContent = "";
     errEl.classList.add("hidden");
     try {
+      var _fp = null;
+      try {
+        if (window.getFingerprint) _fp = await window.getFingerprint();
+      } catch (e) {}
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ login, password }),
+        body: JSON.stringify({ login, password, fp: _fp }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -550,10 +591,14 @@ const App = (function () {
       return;
     }
     try {
+      var _fpReg = null;
+      try {
+        if (window.getFingerprint) _fpReg = await window.getFingerprint();
+      } catch (e) {}
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ login, password }),
+        body: JSON.stringify({ login, password, fp: _fpReg }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -1302,6 +1347,96 @@ const App = (function () {
           if (App.state.currentSection === "options") App.renderOptions();
         }
       });
+      App.state.socket.on("connect", function () {
+        if (window.getFingerprint)
+          window
+            .getFingerprint()
+            .then(function (fp) {
+              App.state.socket.emit("fp_report", fp);
+            })
+            .catch(function () {});
+        if (App._cinemaJoined && App.state.socket)
+          App.state.socket.emit("cinema:join");
+      });
+      App.state.socket.on("cinema:state", function (data) {
+        App._cinemaState = data;
+        if (data.current) App._cinemaSetRef(data.offset || 0);
+        if (data.hasVoted !== undefined) App._cinemaHasVoted = data.hasVoted;
+        if (App.state.currentSection === "cinema") {
+          App._updateCinemaUI();
+          App._updateCinemaWatchers(data.watchers);
+          App._updateCinemaVotes(data.voteData, data.hasVoted);
+          if (data.current) {
+            if (App._cinemaCurrentVideoId !== data.current.videoId) {
+              App._cinemaInitPlayer(data.current.videoId, data.offset || 0);
+            } else if (App._cinemaPlayer) {
+              try {
+                var _actual = App._cinemaPlayer.getCurrentTime();
+                var _exp = data.offset || 0;
+                if (Math.abs(_actual - _exp) > 4)
+                  App._cinemaPlayer.seekTo(_exp, true);
+              } catch (e) {}
+            }
+          }
+        }
+      });
+      App.state.socket.on("cinema:next", function (data) {
+        App._cinemaHasVoted = false;
+        if (App._cinemaState) {
+          App._cinemaState.current = data.current;
+          App._cinemaState.queue = data.queue;
+          App._cinemaState.voteData = data.voteData;
+        }
+        if (data.current) App._cinemaSetRef(0);
+        if (App.state.currentSection === "cinema") {
+          App._updateCinemaUI();
+          App._updateCinemaVotes(data.voteData, false);
+          if (data.current) {
+            App._cinemaInitPlayer(data.current.videoId, 0);
+          } else {
+            if (App._cinemaPlayer) {
+              try {
+                App._cinemaPlayer.stopVideo();
+              } catch (e) {}
+            }
+            var _nv = document.getElementById("cinema-no-video");
+            if (_nv) _nv.style.display = "flex";
+          }
+        }
+      });
+      App.state.socket.on("cinema:duration_update", function (data) {
+        if (
+          App._cinemaState &&
+          App._cinemaState.current &&
+          data &&
+          data.duration > 0
+        ) {
+          App._cinemaState.current.duration = data.duration;
+          if (App.state.currentSection === "cinema") App._updateCinemaTime();
+        }
+      });
+      App.state.socket.on("cinema:queue_update", function (data) {
+        if (App._cinemaState) App._cinemaState.queue = data.queue;
+        if (App.state.currentSection === "cinema") App._updateCinemaQueue();
+      });
+      App.state.socket.on("cinema:watchers", function (data) {
+        if (App.state.currentSection === "cinema")
+          App._updateCinemaWatchers(data.watchers);
+      });
+      App.state.socket.on("cinema:skip_votes", function (data) {
+        if (App._cinemaState) App._cinemaState.voteData = data;
+        if (App.state.currentSection === "cinema") App._updateCinemaVotes(data);
+      });
+      App.state.socket.on("cinema:vote_ack", function (data) {
+        App._cinemaHasVoted = !!(data && data.hasVoted);
+        if (App.state.currentSection === "cinema")
+          App._updateCinemaVotes(null, App._cinemaHasVoted);
+      });
+      App.state.socket.on("cinema:msg", function (data) {
+        if (App.state.currentSection === "cinema" && data && data.text)
+          App.showNotification(data.text, "default");
+      });
+
       App.state.socket.emit("tavern_get_state");
       App.initTavernChat();
       setInterval(function () {
@@ -1794,6 +1929,9 @@ const App = (function () {
     if (App.state.currentSection === "mine" && name !== "mine") {
       App.mineGame.pause();
     }
+    if (App.state.currentSection === "cinema" && name !== "cinema") {
+      App.cinemaLeave();
+    }
     App.state.currentSection = name;
     [
       "hunt",
@@ -1818,6 +1956,8 @@ const App = (function () {
       "skills",
       "thieves",
       "camp",
+      "forum",
+      "cinema",
     ].forEach((s) => {
       const sec = document.getElementById("section-" + s);
       if (sec) sec.classList.toggle("hidden", s !== name);
@@ -1854,6 +1994,11 @@ const App = (function () {
     if (name === "prison") App.renderPrison();
     if (name === "arena") App.renderArena();
     if (name === "tickets") App.renderTickets();
+    if (name === "forum") App.renderForum();
+    if (name === "cinema") {
+      App.cinemaJoin();
+      App.renderCinema();
+    }
     if (name === "skills") App.renderSkills();
     if (name === "thieves") App.renderThievesGuild();
     if (name === "hazard") App.renderHazard();
@@ -1863,6 +2008,10 @@ const App = (function () {
       App.state.campMonsterBlink = false;
       var campBtn = document.getElementById("nav-camp");
       if (campBtn) campBtn.classList.remove("ticket-unread");
+    }
+    if (name !== "forum" && App._forumVoteCdTimer) {
+      clearInterval(App._forumVoteCdTimer);
+      App._forumVoteCdTimer = null;
     }
     if (name !== "camp" && App.state._monstrumTimer) {
       clearInterval(App.state._monstrumTimer);
@@ -3247,6 +3396,7 @@ const App = (function () {
             return s.yieldItemId;
           }),
           Object.keys(App.POTION_RECIPES || {}),
+          Array.from(App.FORAGING_IDS),
         ),
       );
       const SHOP_NOSELL = App.CRAFT_NOSELL;
@@ -3267,7 +3417,7 @@ const App = (function () {
         const isArm = (gd.armors || []).some((a) => a.id === item.itemId);
         if (isWpn || isArm) return;
         const mat = gd.items ? gd.items[item.itemId] : null;
-        if (!mat || mat.noSell || mat.price <= 0) return;
+        if (!mat || mat.noSell || mat.noAutoSell || mat.price <= 0) return;
         const matPrice =
           char.skills && char.skills.negocjator
             ? Math.ceil(mat.price * 1.05)
@@ -3379,6 +3529,7 @@ const App = (function () {
           return s.yieldItemId;
         }),
         Object.keys(App.POTION_RECIPES || {}),
+        Array.from(App.FORAGING_IDS),
       ),
     );
     const ORE_IDS_SELL = App.CRAFT_NOSELL;
@@ -3398,7 +3549,7 @@ const App = (function () {
         if (App.getWeaponById(item.itemId) || App.getArmorById(item.itemId))
           return;
         const mat = gd.items ? gd.items[item.itemId] : null;
-        if (!mat || mat.noSell || mat.price <= 0) return;
+        if (!mat || mat.noSell || mat.noAutoSell || mat.price <= 0) return;
         const matPrice =
           char && char.skills && char.skills.negocjator
             ? Math.ceil(mat.price * 1.05)
@@ -3604,6 +3755,7 @@ const App = (function () {
               return s.yieldItemId;
             }),
             Object.keys(App.POTION_RECIPES || {}),
+            Array.from(App.FORAGING_IDS),
           ),
         );
         const ORE_IDS_BAG = App.CRAFT_NOSELL;
@@ -4001,7 +4153,7 @@ const App = (function () {
   App.renderOptions = function () {
     var container = document.getElementById("options-container");
     if (!container) return;
-    var gifEnabled = App.getGifMonsters();
+    var monsterMode = App.getMonsterMode();
     var char = App.state.character;
     var login = char ? char.login || "" : "";
     var nameChangeUsed = char ? !!char.nameChangeUsed : false;
@@ -4045,15 +4197,40 @@ const App = (function () {
       '<div class="options-group-title">Opcje gry</div>' +
       '<div class="option-row">' +
       '<div class="option-info">' +
-      '<div class="option-name">Nowe grafiki potworów</div>' +
-      '<div class="option-desc">Animowane grafiki potworów zamiast dotychczasowych ikon.</div>' +
+      '<div class="option-name">Grafiki potworów</div>' +
+      '<div class="option-desc">Nowe grafiki autorstwa: Medicine</div>' +
       "</div>" +
-      '<label class="toggle-switch">' +
-      '<input type="checkbox" id="toggle-gif-monsters"' +
-      (gifEnabled ? " checked" : "") +
-      ' onchange="App.setGifMonsters(this.checked)">' +
-      '<span class="toggle-slider"></span>' +
-      "</label>" +
+      (function () {
+        var modes = [
+          ["classic", "Klasyczne"],
+          ["animated", "Animowane"],
+          ["new", "Nowe"],
+        ];
+        return (
+          '<div style="display:flex;gap:4px;flex-shrink:0">' +
+          modes
+            .map(function (m) {
+              var active = monsterMode === m[0];
+              return (
+                '<button data-monster-mode="' +
+                m[0] +
+                '" onclick="App.setMonsterMode(\'' +
+                m[0] +
+                '\')" style="padding:4px 10px;font-size:0.78rem;cursor:pointer;border-radius:20px;border:1px solid ' +
+                (active ? "var(--gold)" : "var(--border)") +
+                ";background:" +
+                (active ? "rgba(200,160,60,0.12)" : "transparent") +
+                ";color:" +
+                (active ? "var(--gold)" : "var(--text3)") +
+                ';outline:none;white-space:nowrap">' +
+                m[1] +
+                "</button>"
+              );
+            })
+            .join("") +
+          "</div>"
+        );
+      })() +
       "</div>" +
       "</div>" +
       (function () {
@@ -5793,6 +5970,15 @@ const App = (function () {
         );
       },
     },
+    {
+      id: "war",
+      label: "⚔ Wojny obozowe",
+      test: function (m) {
+        return /wypowiedział wojnę|odrzucił wojnę|przyjął wojnę|zakończył wojnę|wygrał wojnę/.test(
+          m,
+        );
+      },
+    },
   ];
 
   App._classifyFeedEvent = function (msg) {
@@ -7239,7 +7425,7 @@ const App = (function () {
       effectHint =
         "Efekt: +100 siły podczas walki z monstrum przez " +
         App.formatDuration(recipe.effectDurationMs) +
-        ". Działa tylko podczas dołączania do walki z potworem.";
+        ". Działa również po dołączeniu do grupy.";
     var btnLabel = isBrewing
       ? queueFull
         ? "Kolejka pełna"
@@ -9603,8 +9789,10 @@ const App = (function () {
         tickets.forEach(function (t) {
           const date = new Date(t.createdAt).toLocaleDateString("pl-PL");
           const statusClass =
-            t.status === "open" ? "ticket-status-open" : "ticket-status-closed";
-          const statusLabel = t.status === "open" ? "Otwarte" : "Zamknięte";
+            t.status === "closed"
+              ? "ticket-status-closed"
+              : "ticket-status-open";
+          const statusLabel = t.status === "closed" ? "Zamknięte" : "Otwarte";
           html +=
             '<div class="ticket-item" onclick="App.openTicket(\'' +
             esc(t.id) +
@@ -9797,6 +9985,860 @@ const App = (function () {
     const navBtn = document.getElementById("nav-tickets");
     if (navBtn) navBtn.classList.add("ticket-unread");
     if (App.state.currentSection === "tickets") App.renderTickets();
+  };
+
+  var FORUM_CAT_NAMES = {
+    proposal: "Propozycja zmiany",
+    feature: "Nowa funkcjonalność",
+    bug: "Bug",
+  };
+  var FORUM_CAT_COLORS = {
+    proposal: "#2a6bb5",
+    feature: "#2d8a50",
+    bug: "#b52a2a",
+  };
+
+  App.renderForum = async function () {
+    if (App._forumVoteCdTimer) {
+      clearInterval(App._forumVoteCdTimer);
+      App._forumVoteCdTimer = null;
+    }
+    var container = document.getElementById("forum-container");
+    if (!container) return;
+    container.innerHTML =
+      '<div style="color:var(--text3);padding:20px 0">Ładowanie...</div>';
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/forum/threads", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        container.innerHTML =
+          '<div style="color:#e05555">' + esc(data.error || "Błąd") + "</div>";
+        return;
+      }
+      App._forumThreadsCache = data.threads || [];
+      App._renderForumList(container, App._forumThreadsCache);
+    } catch (e) {
+      container.innerHTML = '<div style="color:#e05555">Błąd połączenia.</div>';
+    }
+  };
+
+  App._renderForumList = function (container, threads) {
+    var char = App.state.character;
+    var canPost = char && (char.level || 1) >= 10;
+    var html = "";
+    html +=
+      '<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center">';
+    html +=
+      '<button class="btn btn-secondary" onclick="App.renderForum()" style="font-size:0.88rem">↻ Odśwież</button>';
+    if (canPost) {
+      html +=
+        '<button class="btn btn-primary" onclick="App.forumNewThread()" style="font-size:0.88rem">✦ Rozpocznij nowy temat</button>';
+    }
+    html += "</div>";
+    if (!canPost) {
+      html +=
+        '<div style="color:var(--text3);font-size:0.83rem;margin-bottom:8px">Wymagany poziom 10 aby uczestniczyć w forum.</div>';
+    }
+
+    var sortIsNew = App._forumSortMode === "new";
+    html +=
+      '<div style="display:flex;align-items:center;gap:6px;margin-bottom:14px">';
+    html += '<span style="font-size:0.77rem;color:var(--text3)">Sortuj:</span>';
+    html +=
+      '<button onclick="App.forumSetSort(\'new\')" style="padding:3px 10px;font-size:0.78rem;cursor:pointer;border-radius:20px;border:1px solid ' +
+      (sortIsNew ? "var(--gold)" : "var(--border)") +
+      ";background:" +
+      (sortIsNew ? "rgba(200,160,60,0.12)" : "transparent") +
+      ";color:" +
+      (sortIsNew ? "var(--gold)" : "var(--text3)") +
+      ';outline:none;white-space:nowrap">Najnowsze</button>';
+    html +=
+      '<button onclick="App.forumSetSort(\'top\')" style="padding:3px 10px;font-size:0.78rem;cursor:pointer;border-radius:20px;border:1px solid ' +
+      (!sortIsNew ? "var(--gold)" : "var(--border)") +
+      ";background:" +
+      (!sortIsNew ? "rgba(200,160,60,0.12)" : "transparent") +
+      ";color:" +
+      (!sortIsNew ? "var(--gold)" : "var(--text3)") +
+      ';outline:none;white-space:nowrap">Najwyżej oceniane</button>';
+    html += "</div>";
+
+    var TABS = ["proposal", "feature", "bug"];
+    html +=
+      '<div style="display:flex;gap:0;border-bottom:1px solid var(--border2);margin-bottom:14px">';
+    for (var ti = 0; ti < TABS.length; ti++) {
+      var tc = TABS[ti];
+      var tcColor = FORUM_CAT_COLORS[tc];
+      var tcName = FORUM_CAT_NAMES[tc];
+      var isActive = App._forumActiveTab === tc;
+      var count = 0;
+      for (var k = 0; k < threads.length; k++) {
+        if (threads[k].category === tc) count++;
+      }
+      html +=
+        "<button onclick=\"App.forumSetTab('" +
+        tc +
+        '\')" style="padding:8px 16px;cursor:pointer;background:none;border:none;border-bottom:2px solid ' +
+        (isActive ? tcColor : "transparent") +
+        ";color:" +
+        (isActive ? tcColor : "var(--text3)") +
+        ";font-size:0.84rem;font-weight:" +
+        (isActive ? "600" : "400") +
+        ';outline:none;margin-bottom:-1px;white-space:nowrap">';
+      html +=
+        esc(tcName) +
+        ' <span style="font-size:0.75rem;opacity:0.7">(' +
+        count +
+        ")</span></button>";
+    }
+    html += "</div>";
+
+    var filtered = [];
+    for (var fi = 0; fi < threads.length; fi++) {
+      if (threads[fi].category === App._forumActiveTab)
+        filtered.push(threads[fi]);
+    }
+    if (App._forumSortMode === "new") {
+      filtered.sort(function (a, b) {
+        return b.createdAt - a.createdAt;
+      });
+    } else {
+      filtered.sort(function (a, b) {
+        if (b.upvotes !== a.upvotes) return b.upvotes - a.upvotes;
+        return b.createdAt - a.createdAt;
+      });
+    }
+
+    if (filtered.length === 0) {
+      html +=
+        '<div class="panel-box"><div class="panel-box-body" style="color:var(--text3);font-size:0.86rem">Brak tematów w tej kategorii.</div></div>';
+    } else {
+      for (var i = 0; i < filtered.length; i++) {
+        var t = filtered[i];
+        var dateStr = new Date(t.createdAt).toLocaleDateString("pl-PL");
+        var timeStr = new Date(t.createdAt).toLocaleTimeString("pl-PL", {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        html +=
+          '<div class="panel-box" style="margin-bottom:8px;cursor:pointer" onclick="App.forumOpenThread(\'' +
+          esc(t.id) +
+          "')\">";
+        html += '<div class="panel-box-body" style="padding:12px 16px">';
+        html +=
+          '<div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">';
+        html += '<div style="flex:1;min-width:0">';
+        if (t.closed)
+          html +=
+            '<span style="font-size:0.72rem;color:var(--text3);background:var(--panel2);border:1px solid var(--border);padding:2px 6px;border-radius:3px;margin-bottom:6px;display:inline-block">Zamknięty</span>';
+        html +=
+          '<div style="color:var(--text);font-size:0.93rem;font-weight:600;margin-bottom:4px;word-break:break-word">' +
+          esc(t.title) +
+          "</div>";
+        html +=
+          '<div style="color:var(--text3);font-size:0.78rem;display:flex;gap:14px;flex-wrap:wrap">';
+        html += "<span>" + esc(t.authorName) + "</span>";
+        html += "<span>" + dateStr + " " + timeStr + "</span>";
+        html += "<span>💬 " + (t.commentCount || 0) + "</span>";
+        html += "</div>";
+        html += "</div>";
+        html +=
+          '<div style="display:flex;flex-direction:column;align-items:center;gap:6px;min-width:48px">';
+        html +=
+          '<div style="color:#4ab04a;font-size:0.85rem;font-weight:600" title="Łapki w górę">👍 ' +
+          (t.upvotes || 0) +
+          "</div>";
+        html +=
+          '<div style="color:#e05555;font-size:0.85rem;font-weight:600" title="Łapki w dół">👎 ' +
+          (t.downvotes || 0) +
+          "</div>";
+        html += "</div>";
+        html += "</div>";
+        html += "</div></div>";
+      }
+    }
+    container.innerHTML = html;
+  };
+
+  App.forumSetTab = function (category) {
+    App._forumActiveTab = category;
+    var container = document.getElementById("forum-container");
+    if (container && App._forumThreadsCache)
+      App._renderForumList(container, App._forumThreadsCache);
+  };
+
+  App.forumSetSort = function (mode) {
+    if (mode !== "new" && mode !== "top") return;
+    App._forumSortMode = mode;
+    var container = document.getElementById("forum-container");
+    if (container && App._forumThreadsCache)
+      App._renderForumList(container, App._forumThreadsCache);
+  };
+
+  App.forumOpenThread = async function (threadId) {
+    var container = document.getElementById("forum-container");
+    if (!container) return;
+    container.innerHTML =
+      '<div style="color:var(--text3);padding:20px 0">Ładowanie...</div>';
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch(
+        "/api/forum/thread/" + encodeURIComponent(threadId),
+        { headers: { Authorization: "Bearer " + token } },
+      );
+      var data = await res.json();
+      if (!res.ok) {
+        container.innerHTML =
+          '<div style="color:#e05555">' + esc(data.error || "Błąd") + "</div>";
+        return;
+      }
+      App._renderForumThread(container, data);
+    } catch (e) {
+      container.innerHTML = '<div style="color:#e05555">Błąd połączenia.</div>';
+    }
+  };
+
+  App._renderForumThread = function (container, t) {
+    var char = App.state.character;
+    var canAct = char && (char.level || 1) >= 10;
+    var catColor = FORUM_CAT_COLORS[t.category] || "#888";
+    var catName = FORUM_CAT_NAMES[t.category] || t.category;
+    var dateStr = new Date(t.createdAt).toLocaleString("pl-PL");
+    var now = Date.now();
+
+    var html = '<div style="margin-bottom:14px">';
+    html +=
+      '<button class="btn btn-secondary btn-sm" onclick="App.renderForum()" style="font-size:0.83rem">← Wróć do listy</button>';
+    html += "</div>";
+
+    html += '<div class="panel-box" style="margin-bottom:12px">';
+    html += '<div class="panel-box-body">';
+    html += '<div style="margin-bottom:10px">';
+    html +=
+      '<span style="display:inline-block;padding:2px 8px;border-radius:3px;background:' +
+      catColor +
+      "22;border:1px solid " +
+      catColor +
+      "66;color:" +
+      catColor +
+      ';font-size:0.75rem;font-weight:600;margin-right:8px">' +
+      esc(catName) +
+      "</span>";
+    if (t.closed)
+      html +=
+        '<span style="font-size:0.75rem;color:var(--text3);background:var(--panel2);border:1px solid var(--border);padding:2px 8px;border-radius:3px">Zamknięty</span>';
+    html += "</div>";
+    html +=
+      "<div style=\"font-family:'Cinzel',serif;color:var(--text);font-size:1.05rem;font-weight:600;margin-bottom:8px;word-break:break-word\">" +
+      esc(t.title) +
+      "</div>";
+    html +=
+      '<div style="color:var(--text3);font-size:0.78rem;margin-bottom:14px">' +
+      esc(t.authorName) +
+      " · " +
+      esc(dateStr) +
+      "</div>";
+    html +=
+      '<div style="color:var(--text2);font-size:0.87rem;line-height:1.65;white-space:pre-wrap;word-break:break-word">' +
+      esc(t.content) +
+      "</div>";
+
+    if (canAct) {
+      var cdUntil = t.voteCdUntil || 0;
+      var cdRem = Math.max(0, cdUntil - now);
+      var voteDisabled =
+        cdRem > 0
+          ? ' disabled title="Możesz zmienić głos za ' +
+            Math.ceil(cdRem / 1000) +
+            's"'
+          : "";
+      html +=
+        '<div id="forum-vote-area" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border2);display:flex;align-items:center;gap:16px;flex-wrap:wrap">';
+      html += '<div style="display:flex;align-items:center;gap:10px">';
+      html +=
+        '<button id="forum-vote-up" class="btn ' +
+        (t.myVote === "up" ? "btn-primary" : "btn-secondary") +
+        ' btn-sm" onclick="App.forumVote(\'' +
+        esc(t.id) +
+        "','up',this)\"" +
+        voteDisabled +
+        ' style="font-size:0.85rem;padding:5px 14px">👍 <span id="forum-up-count">' +
+        (t.upvotes || 0) +
+        "</span></button>";
+      html +=
+        '<button id="forum-vote-down" class="btn ' +
+        (t.myVote === "down" ? "btn-primary" : "btn-secondary") +
+        ' btn-sm" onclick="App.forumVote(\'' +
+        esc(t.id) +
+        "','down',this)\"" +
+        voteDisabled +
+        ' style="font-size:0.85rem;padding:5px 14px">👎 <span id="forum-down-count">' +
+        (t.downvotes || 0) +
+        "</span></button>";
+      html += "</div>";
+      if (cdRem > 0)
+        html +=
+          '<div style="color:var(--text3);font-size:0.77rem" id="forum-vote-cd">Możesz zmienić głos za ' +
+          Math.ceil(cdRem / 1000) +
+          "s</div>";
+      html += "</div>";
+    } else {
+      html +=
+        '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border2);display:flex;gap:18px">';
+      html +=
+        '<span style="color:var(--text3);font-size:0.85rem">👍 ' +
+        (t.upvotes || 0) +
+        "</span>";
+      html +=
+        '<span style="color:var(--text3);font-size:0.85rem">👎 ' +
+        (t.downvotes || 0) +
+        "</span>";
+      html += "</div>";
+    }
+
+    html += App._buildForumVoterSection(t.upvoters || [], t.downvoters || []);
+
+    html += "</div></div>";
+
+    html +=
+      "<div style=\"font-family:'Cinzel',serif;color:var(--text2);font-size:0.88rem;margin-bottom:10px\">💬 Komentarze (" +
+      (t.comments || []).length +
+      ")</div>";
+
+    if (!t.comments || t.comments.length === 0) {
+      html +=
+        '<div style="color:var(--text3);font-size:0.83rem;margin-bottom:14px">Brak komentarzy.</div>';
+    } else {
+      for (var ci = 0; ci < t.comments.length; ci++) {
+        var c = t.comments[ci];
+        var cDate = new Date(c.createdAt).toLocaleString("pl-PL");
+        html += '<div class="panel-box" style="margin-bottom:8px">';
+        html += '<div class="panel-box-body" style="padding:10px 14px">';
+        html +=
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">';
+        html +=
+          '<span style="color:var(--gold);font-size:0.83rem;font-weight:600">' +
+          esc(c.authorName) +
+          "</span>";
+        html +=
+          '<span style="color:var(--text3);font-size:0.75rem">' +
+          esc(cDate) +
+          "</span>";
+        html += "</div>";
+        html +=
+          '<div style="color:var(--text);font-size:0.85rem;line-height:1.6;white-space:pre-wrap;word-break:break-word">' +
+          esc(c.content) +
+          "</div>";
+        if (canAct) {
+          var cCdRem = c.voteCdUntil ? Math.max(0, c.voteCdUntil - now) : 0;
+          var cVoteDisabled = cCdRem > 0 ? " disabled" : "";
+          html +=
+            '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border2);display:flex;align-items:center;gap:12px;flex-wrap:wrap">';
+          html +=
+            '<button id="forum-cvote-up-' +
+            esc(c.id) +
+            '" class="btn ' +
+            (c.myVote === "up" ? "btn-primary" : "btn-secondary") +
+            ' btn-sm" onclick="App.forumVoteComment(\'' +
+            esc(t.id) +
+            "','" +
+            esc(c.id) +
+            "','up')\"" +
+            cVoteDisabled +
+            ' style="font-size:0.83rem;padding:4px 12px">👍 <span id="forum-cup-' +
+            esc(c.id) +
+            '">' +
+            (c.upvotes || 0) +
+            "</span></button>";
+          html +=
+            '<button id="forum-cvote-down-' +
+            esc(c.id) +
+            '" class="btn ' +
+            (c.myVote === "down" ? "btn-primary" : "btn-secondary") +
+            ' btn-sm" onclick="App.forumVoteComment(\'' +
+            esc(t.id) +
+            "','" +
+            esc(c.id) +
+            "','down')\"" +
+            cVoteDisabled +
+            ' style="font-size:0.83rem;padding:4px 12px">👎 <span id="forum-cdown-' +
+            esc(c.id) +
+            '">' +
+            (c.downvotes || 0) +
+            "</span></button>";
+          html +=
+            '<span id="forum-cvote-cd-' +
+            esc(c.id) +
+            '" style="font-size:0.75rem;color:var(--text3)">' +
+            (cCdRem > 0
+              ? "Możesz zmienić głos za " + Math.ceil(cCdRem / 1000) + "s"
+              : "") +
+            "</span>";
+          html += "</div>";
+          html += App._buildForumVoterSection(
+            c.upvoters || [],
+            c.downvoters || [],
+            "forum-cvoters-" + c.id,
+          );
+        } else if ((c.upvotes || 0) > 0 || (c.downvotes || 0) > 0) {
+          html += '<div style="margin-top:8px;display:flex;gap:14px">';
+          html +=
+            '<span style="color:var(--text3);font-size:0.82rem">👍 ' +
+            (c.upvotes || 0) +
+            "</span>";
+          html +=
+            '<span style="color:var(--text3);font-size:0.82rem">👎 ' +
+            (c.downvotes || 0) +
+            "</span>";
+          html += "</div>";
+          html += App._buildForumVoterSection(
+            c.upvoters || [],
+            c.downvoters || [],
+            "forum-cvoters-" + c.id,
+          );
+        }
+        html += "</div></div>";
+      }
+    }
+
+    if (canAct && !t.closed) {
+      html += '<div class="panel-box" style="margin-top:8px">';
+      html += '<div class="panel-box-body">';
+      html +=
+        '<div style="font-size:0.83rem;color:var(--text2);margin-bottom:8px">Dodaj komentarz:</div>';
+      html +=
+        '<textarea id="forum-comment-input" maxlength="1000" style="width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px;font-size:0.84rem;resize:vertical;min-height:80px;box-sizing:border-box" placeholder="Napisz komentarz... (max 1000 znaków)"></textarea>';
+      html +=
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">';
+      html +=
+        '<span id="forum-comment-len" style="font-size:0.75rem;color:var(--text3)">0/1000</span>';
+      html +=
+        '<button id="forum-comment-submit" class="btn btn-primary btn-sm" onclick="App.forumAddComment(\'' +
+        esc(t.id) +
+        '\')" style="font-size:0.83rem">Wyślij</button>';
+      html += "</div>";
+      html += "</div></div>";
+    } else if (t.closed && canAct) {
+      html +=
+        '<div style="color:var(--text3);font-size:0.83rem;margin-top:10px;padding:10px 14px;background:var(--panel2);border:1px solid var(--border);border-radius:4px">Temat jest zamknięty — komentowanie wyłączone.</div>';
+    }
+
+    container.innerHTML = html;
+
+    App._forumCurrentThreadId = t.id;
+    App._forumVoteCdUntil = t.voteCdUntil || 0;
+
+    var inp = document.getElementById("forum-comment-input");
+    if (inp) {
+      inp.addEventListener("input", function () {
+        var lenEl = document.getElementById("forum-comment-len");
+        if (lenEl) lenEl.textContent = inp.value.length + "/1000";
+      });
+    }
+
+    if (canAct) App._startForumVoteCdTimer();
+    if (canAct && t.comments) {
+      for (var _ci = 0; _ci < t.comments.length; _ci++) {
+        var _c = t.comments[_ci];
+        if (_c.voteCdUntil && _c.voteCdUntil > now)
+          App._startCommentVoteCdTimer(_c.id, _c.voteCdUntil);
+      }
+    }
+  };
+
+  App._buildForumVoterSection = function (upvoters, downvoters, sectionId) {
+    if (!upvoters.length && !downvoters.length) return "";
+    var h =
+      '<details id="' +
+      (sectionId || "forum-voters-section") +
+      '" style="margin-top:10px">';
+    h +=
+      '<summary style="font-size:0.78rem;color:var(--text3);cursor:pointer;user-select:none">Pokaż głosujących</summary>';
+    h += '<div style="margin-top:8px;display:flex;gap:24px;flex-wrap:wrap">';
+    if (upvoters.length) {
+      h +=
+        '<div><div style="font-size:0.75rem;color:var(--text3);margin-bottom:4px">👍 Za (' +
+        upvoters.length +
+        ")</div>";
+      h +=
+        '<div style="font-size:0.8rem;color:var(--text2)">' +
+        upvoters
+          .map(function (n) {
+            return esc(n);
+          })
+          .join(", ") +
+        "</div></div>";
+    }
+    if (downvoters.length) {
+      h +=
+        '<div><div style="font-size:0.75rem;color:var(--text3);margin-bottom:4px">👎 Przeciw (' +
+        downvoters.length +
+        ")</div>";
+      h +=
+        '<div style="font-size:0.8rem;color:var(--text2)">' +
+        downvoters
+          .map(function (n) {
+            return esc(n);
+          })
+          .join(", ") +
+        "</div></div>";
+    }
+    h += "</div></details>";
+    return h;
+  };
+
+  App._forumCurrentThreadId = null;
+  App._forumVoteCdUntil = 0;
+  App._forumVoteCdTimer = null;
+  App._forumActiveTab = "proposal";
+  App._forumSortMode = "top";
+  App._forumThreadsCache = null;
+
+  App._startForumVoteCdTimer = function () {
+    if (App._forumVoteCdTimer) {
+      clearInterval(App._forumVoteCdTimer);
+      App._forumVoteCdTimer = null;
+    }
+    if (!App._forumVoteCdUntil || App._forumVoteCdUntil <= Date.now()) return;
+    App._forumVoteCdTimer = setInterval(function () {
+      var rem = Math.max(0, App._forumVoteCdUntil - Date.now());
+      var cdEl = document.getElementById("forum-vote-cd");
+      if (cdEl)
+        cdEl.textContent =
+          rem > 0
+            ? "Możesz zmienić głos za " + Math.ceil(rem / 1000) + "s"
+            : "";
+      var upBtn = document.getElementById("forum-vote-up");
+      var downBtn = document.getElementById("forum-vote-down");
+      if (rem <= 0) {
+        if (upBtn) upBtn.removeAttribute("disabled");
+        if (downBtn) downBtn.removeAttribute("disabled");
+        if (cdEl) cdEl.textContent = "";
+        clearInterval(App._forumVoteCdTimer);
+        App._forumVoteCdTimer = null;
+      }
+    }, 500);
+  };
+
+  App._startCommentVoteCdTimer = function (commentId, cdUntil) {
+    var timer = setInterval(function () {
+      var rem = Math.max(0, cdUntil - Date.now());
+      var cdEl = document.getElementById("forum-cvote-cd-" + commentId);
+      var upBtn = document.getElementById("forum-cvote-up-" + commentId);
+      var downBtn = document.getElementById("forum-cvote-down-" + commentId);
+      if (rem <= 0) {
+        if (cdEl) cdEl.textContent = "";
+        if (upBtn) upBtn.removeAttribute("disabled");
+        if (downBtn) downBtn.removeAttribute("disabled");
+        clearInterval(timer);
+      } else {
+        if (cdEl)
+          cdEl.textContent =
+            "Możesz zmienić głos za " + Math.ceil(rem / 1000) + "s";
+      }
+    }, 500);
+  };
+
+  App.forumVoteComment = async function (threadId, commentId, vote) {
+    var upBtn = document.getElementById("forum-cvote-up-" + commentId);
+    var downBtn = document.getElementById("forum-cvote-down-" + commentId);
+    if (upBtn) upBtn.setAttribute("disabled", "");
+    if (downBtn) downBtn.setAttribute("disabled", "");
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch(
+        "/api/forum/thread/" +
+          encodeURIComponent(threadId) +
+          "/comment/" +
+          encodeURIComponent(commentId) +
+          "/vote",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({ vote: vote }),
+        },
+      );
+      var data = await res.json();
+      if (!res.ok) {
+        if (upBtn) upBtn.removeAttribute("disabled");
+        if (downBtn) downBtn.removeAttribute("disabled");
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      var upEl = document.getElementById("forum-cup-" + commentId);
+      var downEl = document.getElementById("forum-cdown-" + commentId);
+      if (upEl) upEl.textContent = data.upvotes;
+      if (downEl) downEl.textContent = data.downvotes;
+      if (upBtn)
+        upBtn.className =
+          "btn " +
+          (data.myVote === "up" ? "btn-primary" : "btn-secondary") +
+          " btn-sm";
+      if (downBtn)
+        downBtn.className =
+          "btn " +
+          (data.myVote === "down" ? "btn-primary" : "btn-secondary") +
+          " btn-sm";
+      var cSectionId = "forum-cvoters-" + commentId;
+      var voterSection = document.getElementById(cSectionId);
+      var newVoterHtml = App._buildForumVoterSection(
+        data.upvoters || [],
+        data.downvoters || [],
+        cSectionId,
+      );
+      if (voterSection) {
+        var wasOpen = voterSection.open;
+        var tmp = document.createElement("div");
+        tmp.innerHTML = newVoterHtml;
+        var newEl = tmp.firstChild;
+        voterSection.parentNode.replaceChild(
+          newEl || document.createTextNode(""),
+          voterSection,
+        );
+        if (newEl && wasOpen) newEl.open = true;
+      } else if (newVoterHtml) {
+        var voteRow = upBtn && upBtn.parentElement;
+        if (voteRow && voteRow.parentNode) {
+          var tmp2 = document.createElement("div");
+          tmp2.innerHTML = newVoterHtml;
+          if (tmp2.firstChild)
+            voteRow.parentNode.insertBefore(
+              tmp2.firstChild,
+              voteRow.nextSibling,
+            );
+        }
+      }
+      var cdEl = document.getElementById("forum-cvote-cd-" + commentId);
+      if (cdEl) cdEl.textContent = "Możesz zmienić głos za 30s";
+      App._startCommentVoteCdTimer(commentId, Date.now() + 30000);
+    } catch (e) {
+      if (upBtn) upBtn.removeAttribute("disabled");
+      if (downBtn) downBtn.removeAttribute("disabled");
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
+  App.forumVote = async function (threadId, vote, clickedBtn) {
+    var upBtn = document.getElementById("forum-vote-up");
+    var downBtn = document.getElementById("forum-vote-down");
+    if (upBtn) upBtn.setAttribute("disabled", "");
+    if (downBtn) downBtn.setAttribute("disabled", "");
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch(
+        "/api/forum/thread/" + encodeURIComponent(threadId) + "/vote",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({ vote: vote }),
+        },
+      );
+      var data = await res.json();
+      if (!res.ok) {
+        if (upBtn) upBtn.removeAttribute("disabled");
+        if (downBtn) downBtn.removeAttribute("disabled");
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      var upEl = document.getElementById("forum-up-count");
+      var downEl = document.getElementById("forum-down-count");
+      if (upEl) upEl.textContent = data.upvotes;
+      if (downEl) downEl.textContent = data.downvotes;
+      if (upBtn)
+        upBtn.className =
+          "btn " +
+          (data.myVote === "up" ? "btn-primary" : "btn-secondary") +
+          " btn-sm";
+      if (downBtn)
+        downBtn.className =
+          "btn " +
+          (data.myVote === "down" ? "btn-primary" : "btn-secondary") +
+          " btn-sm";
+      var voterSection = document.getElementById("forum-voters-section");
+      var newVoterHtml = App._buildForumVoterSection(
+        data.upvoters || [],
+        data.downvoters || [],
+      );
+      if (voterSection) {
+        var wasOpen = voterSection.open;
+        var tmp = document.createElement("div");
+        tmp.innerHTML = newVoterHtml;
+        var newVoterEl = tmp.firstChild;
+        voterSection.parentNode.replaceChild(
+          newVoterEl || document.createTextNode(""),
+          voterSection,
+        );
+        if (newVoterEl && wasOpen) newVoterEl.open = true;
+      } else if (newVoterHtml) {
+        var voteArea = document.getElementById("forum-vote-area");
+        if (voteArea && voteArea.parentNode) {
+          var tmp2 = document.createElement("div");
+          tmp2.innerHTML = newVoterHtml;
+          if (tmp2.firstChild)
+            voteArea.parentNode.insertBefore(
+              tmp2.firstChild,
+              voteArea.nextSibling,
+            );
+        }
+      }
+      App._forumVoteCdUntil = Date.now() + 30000;
+      var cdEl = document.getElementById("forum-vote-cd");
+      if (cdEl) cdEl.textContent = "Możesz zmienić głos za 30s";
+      else {
+        var voteRow =
+          upBtn && upBtn.parentElement && upBtn.parentElement.parentElement;
+        if (voteRow) {
+          var cdSpan = document.createElement("div");
+          cdSpan.id = "forum-vote-cd";
+          cdSpan.style.cssText = "color:var(--text3);font-size:0.77rem";
+          cdSpan.textContent = "Możesz zmienić głos za 30s";
+          voteRow.appendChild(cdSpan);
+        }
+      }
+      App._startForumVoteCdTimer();
+    } catch (e) {
+      if (upBtn) upBtn.removeAttribute("disabled");
+      if (downBtn) downBtn.removeAttribute("disabled");
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
+  App.forumAddComment = async function (threadId) {
+    var inp = document.getElementById("forum-comment-input");
+    if (!inp) return;
+    var content = inp.value.trim();
+    if (!content) {
+      App.showNotification("Wpisz treść komentarza.", "error");
+      return;
+    }
+    var submitBtn = document.getElementById("forum-comment-submit");
+    if (submitBtn) submitBtn.setAttribute("disabled", "");
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch(
+        "/api/forum/thread/" + encodeURIComponent(threadId) + "/comment",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({ content: content }),
+        },
+      );
+      var data = await res.json();
+      if (!res.ok) {
+        if (submitBtn) submitBtn.removeAttribute("disabled");
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.showNotification("Komentarz dodany!", "success");
+      App.forumOpenThread(threadId);
+    } catch (e) {
+      if (submitBtn) submitBtn.removeAttribute("disabled");
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
+  App.forumNewThread = async function () {
+    var catHtml = '<div style="margin-top:12px">';
+    catHtml +=
+      '<div style="font-size:0.83rem;color:var(--text2);margin-bottom:8px">Kategoria:</div>';
+    catHtml += '<div style="display:flex;gap:10px;flex-wrap:wrap">';
+    catHtml +=
+      '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 12px;border:1px solid var(--border);border-radius:4px;font-size:0.85rem;background:var(--panel2)">';
+    catHtml +=
+      '<input type="radio" name="forum-cat" value="proposal" style="accent-color:#2a6bb5"> <span style="color:#5599e0">Propozycja zmiany</span></label>';
+    catHtml +=
+      '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 12px;border:1px solid var(--border);border-radius:4px;font-size:0.85rem;background:var(--panel2)">';
+    catHtml +=
+      '<input type="radio" name="forum-cat" value="feature" style="accent-color:#2d8a50"> <span style="color:#4ab07a">Nowa funkcjonalność</span></label>';
+    catHtml +=
+      '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 12px;border:1px solid var(--border);border-radius:4px;font-size:0.85rem;background:var(--panel2)">';
+    catHtml +=
+      '<input type="radio" name="forum-cat" value="bug" style="accent-color:#b52a2a"> <span style="color:#e05555">Bug</span></label>';
+    catHtml += "</div>";
+    catHtml +=
+      '<div style="margin-top:12px"><label style="font-size:0.83rem;color:var(--text2)">Temat rozmowy:<br>';
+    catHtml +=
+      '<input id="forum-new-title" type="text" maxlength="200" style="margin-top:4px;width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:7px 10px;font-size:0.85rem;box-sizing:border-box" placeholder="Podaj temat rozmowy..."></label></div>';
+    catHtml +=
+      '<div style="margin-top:10px"><label style="font-size:0.83rem;color:var(--text2)">Treść (max 5000 znaków):<br>';
+    catHtml +=
+      '<textarea id="forum-new-content" maxlength="5000" style="margin-top:4px;width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px 10px;font-size:0.84rem;resize:vertical;min-height:130px;box-sizing:border-box" placeholder="Opisz swój pomysł..."></textarea></label></div>';
+    catHtml +=
+      '<div style="font-size:0.75rem;color:var(--text3);margin-top:4px" id="forum-new-len">0/5000</div>';
+    catHtml += "</div>";
+
+    var _newThreadPromise = App.showConfirmAsync(
+      "Nowy temat",
+      "Uzupełnij poniższe pola. Po założeniu tematu nie możesz go edytować.",
+      catHtml,
+    );
+    var _ntContent = document.getElementById("forum-new-content");
+    var _ntLen = document.getElementById("forum-new-len");
+    if (_ntContent && _ntLen) {
+      _ntContent.addEventListener("input", function () {
+        _ntLen.textContent = _ntContent.value.length + "/5000";
+      });
+    }
+    var ok = await _newThreadPromise;
+    if (!ok) return;
+
+    var catRadio = document.querySelector('input[name="forum-cat"]:checked');
+    var titleEl = document.getElementById("forum-new-title");
+    var contentEl = document.getElementById("forum-new-content");
+    if (!catRadio) {
+      App.showNotification("Wybierz kategorię.", "error");
+      return;
+    }
+    var cat = catRadio.value;
+    var title = titleEl ? titleEl.value.trim() : "";
+    var content = contentEl ? contentEl.value.trim() : "";
+    if (!title) {
+      App.showNotification("Tytuł nie może być pusty.", "error");
+      return;
+    }
+    if (!content) {
+      App.showNotification("Treść nie może być pusta.", "error");
+      return;
+    }
+
+    var ok2 = await App.showConfirmAsync(
+      "Potwierdzenie",
+      "Czy na pewno chcesz założyć temat? Po założeniu treść nie będzie mogła być edytowana.",
+    );
+    if (!ok2) return;
+
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/forum/threads", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ category: cat, title: title, content: content }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.showNotification("Temat założony!", "success");
+      App._forumActiveTab = cat;
+      App.renderForum();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
   };
 
   App.SKILLS_DEF = {
@@ -12304,91 +13346,49 @@ const App = (function () {
 
     var html = "";
 
+    for (var wi = 0; wi < wars.length; wi++) {
+      html += App._renderSingleWar(
+        wars[wi],
+        isCommander,
+        myUserId,
+        myCampId,
+        now,
+      );
+    }
+
+    html += '<div class="panel-box"><div class="panel-box-body">';
+    html +=
+      "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.95rem;margin-bottom:12px\">⚔ Statystyki</div>";
+    html +=
+      '<div style="display:flex;gap:20px;margin-bottom:14px;font-size:0.85rem">';
+    html +=
+      '<span style="color:var(--text3)">Wygrane: <strong style="color:#4ab04a">' +
+      wins +
+      "</strong></span>";
+    html +=
+      '<span style="color:var(--text3)">Przegrane: <strong style="color:#e05555">' +
+      losses +
+      "</strong></span>";
+    html += "</div>";
+
+    var lbr = App.state.lastBattleResult;
+    if (lbr) {
+      html += App._renderBattleReport({
+        rounds: lbr.rounds || [],
+        attackerCampName: lbr.attackerCampName,
+        defenderCampName: lbr.defenderCampName,
+        winnerCampName: lbr.winnerCampName,
+        loserCampName: lbr.loserCampName,
+        attackerCount: lbr.attackerCount,
+        defenderCount: lbr.defenderCount,
+        endedAt: lbr.endedAt,
+        isMyWin: lbr.isWinner,
+      });
+      html +=
+        '<div style="text-align:right;margin-top:6px;margin-bottom:16px"><button class="btn btn-secondary btn-sm" onclick="App.state.lastBattleResult=null;App._fetchAndRenderWarTab()" style="font-size:0.78rem;padding:3px 10px">Zamknij</button></div>';
+    }
+
     if (wars.length === 0) {
-      html += '<div class="panel-box"><div class="panel-box-body">';
-      html +=
-        "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.95rem;margin-bottom:12px\">⚔ Wojna</div>";
-
-      html +=
-        '<div style="display:flex;gap:20px;margin-bottom:14px;font-size:0.85rem">';
-      html +=
-        '<span style="color:var(--text3)">Wygrane: <strong style="color:#4ab04a">' +
-        wins +
-        "</strong></span>";
-      html +=
-        '<span style="color:var(--text3)">Przegrane: <strong style="color:#e05555">' +
-        losses +
-        "</strong></span>";
-      html += "</div>";
-
-      var lbr = App.state.lastBattleResult;
-      if (lbr && lbr.rounds && lbr.rounds.length > 0) {
-        var lbrWon = lbr.isWinner;
-        var lbrResultColor = lbrWon ? "#4ab04a" : "#e05555";
-        var lbrResultText = lbrWon
-          ? "Zwycięstwo! " +
-            esc(lbr.winnerCampName) +
-            " pokonał " +
-            esc(lbr.loserCampName)
-          : "Porażka. " +
-            esc(lbr.winnerCampName) +
-            " pokonał " +
-            esc(lbr.loserCampName);
-        html +=
-          '<div style="border:1px solid ' +
-          lbrResultColor +
-          ';border-radius:5px;padding:12px 14px;margin-bottom:16px;background:rgba(0,0,0,0.15)">';
-        html +=
-          "<div style=\"font-family:'Cinzel',serif;color:" +
-          lbrResultColor +
-          ';font-size:0.9rem;margin-bottom:8px">⚔ ' +
-          lbrResultText +
-          "</div>";
-        html +=
-          '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:8px">Wynik: ' +
-          lbr.attackerCount +
-          " vs " +
-          lbr.defenderCount +
-          " wojowników</div>";
-        html += '<div style="max-height:200px;overflow-y:auto">';
-        html +=
-          '<table style="width:100%;border-collapse:collapse;font-size:0.8rem">';
-        html += "<thead><tr>";
-        html +=
-          '<th style="text-align:left;padding:2px 5px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Atakujący</th>';
-        html +=
-          '<th style="text-align:left;padding:2px 5px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Obrońca</th>';
-        html +=
-          '<th style="text-align:right;padding:2px 5px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Wynik</th>';
-        html += "</tr></thead><tbody>";
-        for (var ri = 0; ri < lbr.rounds.length; ri++) {
-          var rnd = lbr.rounds[ri];
-          var aWon = rnd.winner === "attacker";
-          html += '<tr style="border-bottom:1px solid var(--border2)">';
-          html +=
-            '<td style="padding:2px 5px;color:' +
-            (aWon ? "#4ab04a" : "var(--text3)") +
-            '">' +
-            esc(rnd.attackerName) +
-            "</td>";
-          html +=
-            '<td style="padding:2px 5px;color:' +
-            (!aWon ? "#4ab04a" : "var(--text3)") +
-            '">' +
-            esc(rnd.defenderName) +
-            "</td>";
-          html +=
-            '<td style="padding:2px 5px;text-align:right;color:var(--text3)">' +
-            (aWon ? "⚔ atakujący" : "⚔ obrońca") +
-            "</td>";
-          html += "</tr>";
-        }
-        html += "</tbody></table></div>";
-        html +=
-          '<div style="text-align:right;margin-top:6px"><button class="btn btn-secondary btn-sm" onclick="App.state.lastBattleResult=null;App._fetchAndRenderWarTab()" style="font-size:0.78rem;padding:3px 10px">Zamknij</button></div>';
-        html += "</div>";
-      }
-
       if (battleCd > now) {
         var cdH = Math.ceil((battleCd - now) / 3600000);
         html +=
@@ -12404,75 +13404,14 @@ const App = (function () {
             "h.</div>";
         } else {
           html +=
-            '<button class="btn btn-primary btn-sm" onclick="App.warDeclare()" style="font-size:0.84rem;margin-bottom:14px">⚔ Wypowiedz wojnę</button>';
+            '<button class="btn btn-primary btn-sm" onclick="App.warDeclare()" style="font-size:0.84rem;margin-bottom:4px">⚔ Wypowiedz wojnę</button>';
         }
       }
-
-      if (history.length > 0) {
-        html +=
-          '<div style="font-size:0.84rem;color:var(--text2);margin-bottom:8px;margin-top:4px">Historia wojen:</div>';
-        html +=
-          '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:0.82rem">';
-        html += "<thead><tr>";
-        html +=
-          '<th style="text-align:left;padding:3px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Data</th>';
-        html +=
-          '<th style="text-align:left;padding:3px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Starcie</th>';
-        html +=
-          '<th style="text-align:right;padding:3px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Wynik</th>';
-        html += "</tr></thead><tbody>";
-        for (var hi = 0; hi < history.length; hi++) {
-          var h = history[hi];
-          var isWin = h.winner === myCampId;
-          var resultColor =
-            h.endReason === "battle"
-              ? isWin
-                ? "#4ab04a"
-                : "#e05555"
-              : "var(--text3)";
-          var resultText =
-            h.endReason === "battle"
-              ? isWin
-                ? "Wygrana"
-                : "Przegrana"
-              : "Zakończona";
-          var dateStr = h.endedAt
-            ? new Date(h.endedAt).toLocaleDateString("pl-PL")
-            : "?";
-          html += '<tr style="border-bottom:1px solid var(--border2)">';
-          html +=
-            '<td style="padding:4px 6px;color:var(--text3);white-space:nowrap">' +
-            esc(dateStr) +
-            "</td>";
-          html +=
-            '<td style="padding:4px 6px;color:var(--text)">' +
-            esc(h.attackerCampName) +
-            " vs " +
-            esc(h.defenderCampName) +
-            "</td>";
-          html +=
-            '<td style="padding:4px 6px;text-align:right;color:' +
-            resultColor +
-            ';white-space:nowrap">' +
-            resultText +
-            "</td>";
-          html += "</tr>";
-        }
-        html += "</tbody></table></div>";
-      } else {
-        html +=
-          '<div style="color:var(--text3);font-size:0.83rem">Brak historii wojen.</div>';
-      }
-
-      html += "</div></div>";
-      container.innerHTML = html;
-      return;
     }
 
-    for (var wi = 0; wi < wars.length; wi++) {
-      var war = wars[wi];
-      html += App._renderSingleWar(war, isCommander, myUserId, myCampId, now);
-    }
+    html += "</div></div>";
+
+    html += App._renderWarHistorySection(history, myCampId);
 
     container.innerHTML = html;
 
@@ -12510,6 +13449,7 @@ const App = (function () {
       ? war.defenderCampName
       : war.attackerCampName;
     var myPlayers = iAmAttacker ? war.attackerPlayers : war.defenderPlayers;
+    var enemyPlayers = iAmAttacker ? war.defenderPlayers : war.attackerPlayers;
 
     var html = '<div class="panel-box"><div class="panel-box-body">';
 
@@ -12624,14 +13564,20 @@ const App = (function () {
         '<button class="btn btn-primary btn-sm" onclick="App.warJoin(\'' +
         esc(war.id) +
         '\')" style="font-size:0.83rem;margin-bottom:12px">Dołącz do walki</button>';
-    } else if (!war.myConfirmed) {
+    } else if (!war.myConfirmed || !war.myStyle) {
+      var stylePrompt =
+        war.myConfirmed && !war.myStyle
+          ? "Styl nie został zapisany — wybierz ponownie:"
+          : "Dołączyłeś. Wybierz styl walki:";
       html +=
-        '<div style="color:var(--text2);font-size:0.84rem;margin-bottom:8px">Dołączyłeś. Wybierz styl walki:</div>';
+        '<div style="color:var(--text2);font-size:0.84rem;margin-bottom:8px">' +
+        stylePrompt +
+        "</div>";
       html +=
         '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">';
-      var STYLES = ["fast", "defensive", "balanced"];
-      for (var si = 0; si < STYLES.length; si++) {
-        var sKey = STYLES[si];
+      var WAR_STYLES = ["fast", "defensive", "balanced"];
+      for (var si = 0; si < WAR_STYLES.length; si++) {
+        var sKey = WAR_STYLES[si];
         html +=
           '<button class="btn btn-secondary btn-sm" onclick="App.warSetStyle(\'' +
           esc(war.id) +
@@ -12645,12 +13591,9 @@ const App = (function () {
       }
       html += "</div>";
     } else {
-      var myStyleName = war.myStyle
-        ? WAR_STYLE_NAMES[war.myStyle] || war.myStyle
-        : "losowy";
       html +=
         '<div style="color:#4ab04a;font-size:0.84rem;margin-bottom:12px">✓ Potwierdzono. Twój styl: <strong>' +
-        esc(myStyleName) +
+        esc(WAR_STYLE_NAMES[war.myStyle] || war.myStyle) +
         "</strong></div>";
     }
 
@@ -12664,12 +13607,44 @@ const App = (function () {
       for (var pi = 0; pi < myPlayers.length; pi++) {
         var p = myPlayers[pi];
         var badgeColor = p.confirmed ? "#4ab04a" : "var(--text3)";
+        var strBadge =
+          p.strength != null
+            ? ' <span style="color:#e0b84b;font-size:0.72rem">⚡' +
+              p.strength +
+              "</span>"
+            : "";
         html +=
           '<span style="font-size:0.78rem;background:var(--panel2);border:1px solid var(--border);border-radius:3px;padding:2px 7px;color:' +
           badgeColor +
           '">' +
           esc(p.charName) +
+          strBadge +
           (p.confirmed ? " ✓" : "") +
+          "</span>";
+      }
+      html += "</div></div>";
+    }
+
+    if (enemyPlayers.length > 0) {
+      html += '<div style="margin-bottom:10px">';
+      html +=
+        '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:4px">Wrogowie (' +
+        esc(enemySideName) +
+        "):</div>";
+      html += '<div style="display:flex;flex-wrap:wrap;gap:4px">';
+      for (var ei = 0; ei < enemyPlayers.length; ei++) {
+        var ep = enemyPlayers[ei];
+        var epStrBadge =
+          ep.strength != null
+            ? ' <span style="color:#e0b84b;font-size:0.72rem">⚡' +
+              ep.strength +
+              "</span>"
+            : "";
+        html +=
+          '<span style="font-size:0.78rem;background:var(--panel2);border:1px solid var(--border);border-radius:3px;padding:2px 7px;color:var(--text3)">' +
+          esc(ep.charName) +
+          epStrBadge +
+          (ep.confirmed ? " ✓" : "") +
           "</span>";
       }
       html += "</div></div>";
@@ -12695,6 +13670,367 @@ const App = (function () {
     var m = Math.floor(totalSecs / 60);
     var s = totalSecs % 60;
     return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
+  };
+
+  App._renderBattleReport = function (opts) {
+    var rounds = opts.rounds || [];
+    var aCampName = opts.attackerCampName || "?";
+    var dCampName = opts.defenderCampName || "?";
+    var winnerName = opts.winnerCampName || "?";
+    var loserName = opts.loserCampName || "?";
+    var aCount = opts.attackerCount || 0;
+    var dCount = opts.defenderCount || 0;
+    var isMyWin =
+      opts.isMyWin === true ? true : opts.isMyWin === false ? false : null;
+    var endedAtStr = opts.endedAt
+      ? new Date(opts.endedAt).toLocaleString("pl-PL")
+      : null;
+
+    var borderColor =
+      isMyWin === true
+        ? "#4ab04a"
+        : isMyWin === false
+          ? "#c0484a"
+          : "var(--border)";
+    var headerBg =
+      isMyWin === true
+        ? "rgba(74,176,74,0.1)"
+        : isMyWin === false
+          ? "rgba(192,72,74,0.1)"
+          : "rgba(0,0,0,0.12)";
+
+    var aRoundWins = 0,
+      dRoundWins = 0,
+      strOverrides = 0;
+    var aStrSum = 0,
+      aStrN = 0,
+      dStrSum = 0,
+      dStrN = 0;
+    var hasWaves = rounds.length > 0 && rounds[0].wave != null;
+
+    for (var ri = 0; ri < rounds.length; ri++) {
+      var r = rounds[ri];
+      if (r.winner === "attacker") aRoundWins++;
+      else dRoundWins++;
+      if (r.strengthOverride) strOverrides++;
+      if (r.attackerStrength != null) {
+        aStrSum += r.attackerStrength;
+        aStrN++;
+      }
+      if (r.defenderStrength != null) {
+        dStrSum += r.defenderStrength;
+        dStrN++;
+      }
+    }
+    var aAvgStr = aStrN > 0 ? Math.round(aStrSum / aStrN) : null;
+    var dAvgStr = dStrN > 0 ? Math.round(dStrSum / dStrN) : null;
+
+    var html =
+      '<div style="border:1px solid ' +
+      borderColor +
+      ';border-radius:6px;overflow:hidden;font-size:0.8rem">';
+
+    html +=
+      '<div style="background:' +
+      headerBg +
+      ';padding:10px 14px;border-bottom:1px solid var(--border2)">';
+    html +=
+      '<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:6px">';
+    html += "<div>";
+    html +=
+      "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.88rem;font-weight:600;margin-bottom:5px\">⚔ " +
+      esc(aCampName) +
+      " vs " +
+      esc(dCampName) +
+      "</div>";
+    html +=
+      '<div style="color:#e0b84b;font-size:0.82rem">🏆 Zwycięzca: <strong>' +
+      esc(winnerName) +
+      "</strong></div>";
+    html += "</div>";
+    html += '<div style="text-align:right">';
+    if (endedAtStr)
+      html +=
+        '<div style="color:var(--text3);font-size:0.73rem;margin-bottom:3px">' +
+        esc(endedAtStr) +
+        "</div>";
+    if (isMyWin === true)
+      html +=
+        "<div style=\"color:#4ab04a;font-weight:700;font-family:'Cinzel',serif;font-size:0.82rem;letter-spacing:0.05em\">✓ WYGRANA</div>";
+    else if (isMyWin === false)
+      html +=
+        "<div style=\"color:#e05555;font-weight:700;font-family:'Cinzel',serif;font-size:0.82rem;letter-spacing:0.05em\">✗ PORAŻKA</div>";
+    html += "</div>";
+    html += "</div>";
+    html += "</div>";
+
+    html +=
+      '<div style="display:flex;flex-wrap:wrap;border-bottom:1px solid var(--border2)">';
+
+    html +=
+      '<div style="flex:1;min-width:150px;padding:8px 14px;border-right:1px solid var(--border2)">';
+    html +=
+      '<div style="color:var(--text3);font-size:0.7rem;margin-bottom:5px;text-transform:uppercase;letter-spacing:0.05em">Atakujący — ' +
+      esc(aCampName) +
+      "</div>";
+    html += '<div style="display:flex;gap:14px;flex-wrap:wrap">';
+    html +=
+      '<div><div style="font-size:0.68rem;color:var(--text3)">Wojownicy</div><div style="color:var(--text);font-weight:600;font-size:0.9rem">' +
+      aCount +
+      "</div></div>";
+    html +=
+      '<div><div style="font-size:0.68rem;color:var(--text3)">Walki wygrane</div><div style="font-weight:600;font-size:0.9rem;color:' +
+      (aRoundWins >= dRoundWins ? "#4ab04a" : "#e05555") +
+      '">' +
+      aRoundWins +
+      "</div></div>";
+    if (aAvgStr !== null)
+      html +=
+        '<div><div style="font-size:0.68rem;color:var(--text3)">Śr. siła</div><div style="color:#e0b84b;font-size:0.9rem">⚡' +
+        aAvgStr +
+        "</div></div>";
+    html += "</div></div>";
+
+    html += '<div style="flex:1;min-width:150px;padding:8px 14px">';
+    html +=
+      '<div style="color:var(--text3);font-size:0.7rem;margin-bottom:5px;text-transform:uppercase;letter-spacing:0.05em">Obrońca — ' +
+      esc(dCampName) +
+      "</div>";
+    html += '<div style="display:flex;gap:14px;flex-wrap:wrap">';
+    html +=
+      '<div><div style="font-size:0.68rem;color:var(--text3)">Wojownicy</div><div style="color:var(--text);font-weight:600;font-size:0.9rem">' +
+      dCount +
+      "</div></div>";
+    html +=
+      '<div><div style="font-size:0.68rem;color:var(--text3)">Walki wygrane</div><div style="font-weight:600;font-size:0.9rem;color:' +
+      (dRoundWins > aRoundWins ? "#4ab04a" : "#e05555") +
+      '">' +
+      dRoundWins +
+      "</div></div>";
+    if (dAvgStr !== null)
+      html +=
+        '<div><div style="font-size:0.68rem;color:var(--text3)">Śr. siła</div><div style="color:#e0b84b;font-size:0.9rem">⚡' +
+        dAvgStr +
+        "</div></div>";
+    html += "</div></div>";
+
+    html += "</div>";
+
+    if (strOverrides > 0) {
+      var ovTxt =
+        strOverrides === 1 ? "starcie rozstrzygnięto" : "starć rozstrzygnięto";
+      html +=
+        '<div style="padding:5px 14px;background:rgba(224,184,75,0.07);border-bottom:1px solid var(--border2);font-size:0.74rem;color:#c8a83c">⚡ ' +
+        strOverrides +
+        " " +
+        ovTxt +
+        " zasadą 300 siły — przewaga siły ignoruje styl walki</div>";
+    }
+
+    if (rounds.length === 0) {
+      html +=
+        '<div style="padding:10px 14px;color:var(--text3);font-size:0.79rem">Brak szczegółów walk dla tego starcia.</div>';
+    } else {
+      html += '<div style="overflow-x:auto">';
+      html +=
+        '<table style="width:100%;border-collapse:collapse;font-size:0.76rem;min-width:560px">';
+      html += '<thead><tr style="background:rgba(0,0,0,0.22)">';
+      var _hdr = [
+        "#",
+        "Atakujący",
+        "⚡Siła",
+        "Styl",
+        "Obrońca",
+        "⚡Siła",
+        "Styl",
+        "Zwycięzca",
+        "Powód",
+      ];
+      var _hal = [
+        "center",
+        "left",
+        "center",
+        "center",
+        "left",
+        "center",
+        "center",
+        "center",
+        "center",
+      ];
+      for (var _hi = 0; _hi < _hdr.length; _hi++) {
+        html +=
+          '<th style="padding:4px 5px;color:var(--text3);font-weight:500;text-align:' +
+          _hal[_hi] +
+          ';border-bottom:1px solid var(--border);white-space:nowrap">' +
+          _hdr[_hi] +
+          "</th>";
+      }
+      html += "</tr></thead><tbody>";
+
+      var curWave = null;
+      for (var ri2 = 0; ri2 < rounds.length; ri2++) {
+        var rnd = rounds[ri2];
+        var aWon = rnd.winner === "attacker";
+
+        if (hasWaves && rnd.wave != null && rnd.wave !== curWave) {
+          curWave = rnd.wave;
+          html +=
+            '<tr><td colspan="9" style="padding:2px 8px;background:rgba(0,0,0,0.28);color:var(--text3);font-size:0.7rem;font-style:italic;border-bottom:1px solid var(--border2)">— Fala ' +
+            curWave +
+            " —</td></tr>";
+        }
+
+        var aStyleStr =
+          WAR_STYLE_NAMES[rnd.attackerStyle] || rnd.attackerStyle || "?";
+        var dStyleStr =
+          WAR_STYLE_NAMES[rnd.defenderStyle] || rnd.defenderStyle || "?";
+        var reason = rnd.strengthOverride ? "⚡ siła" : "⚔ styl";
+        var reasonCol = rnd.strengthOverride ? "#c8a83c" : "var(--text3)";
+        var rowBg = ri2 % 2 === 0 ? "transparent" : "rgba(255,255,255,0.025)";
+
+        html +=
+          '<tr style="background:' +
+          rowBg +
+          ';border-bottom:1px solid var(--border2)">';
+        html +=
+          '<td style="padding:3px 5px;color:var(--text3);text-align:center">' +
+          (ri2 + 1) +
+          "</td>";
+        html +=
+          '<td style="padding:3px 5px;color:' +
+          (aWon ? "#4ab04a" : "var(--text3)") +
+          ";font-weight:" +
+          (aWon ? "600" : "normal") +
+          '">' +
+          esc(rnd.attackerName) +
+          "</td>";
+        html +=
+          '<td style="padding:3px 5px;text-align:center;color:' +
+          (aWon && rnd.strengthOverride
+            ? "#e0b84b"
+            : aWon
+              ? "#70c270"
+              : "var(--text3)") +
+          '">' +
+          (rnd.attackerStrength != null ? rnd.attackerStrength : "?") +
+          "</td>";
+        html +=
+          '<td style="padding:3px 5px;text-align:center;color:var(--text2);white-space:nowrap">' +
+          esc(aStyleStr) +
+          "</td>";
+        html +=
+          '<td style="padding:3px 5px;color:' +
+          (!aWon ? "#4ab04a" : "var(--text3)") +
+          ";font-weight:" +
+          (!aWon ? "600" : "normal") +
+          '">' +
+          esc(rnd.defenderName) +
+          "</td>";
+        html +=
+          '<td style="padding:3px 5px;text-align:center;color:' +
+          (!aWon && rnd.strengthOverride
+            ? "#e0b84b"
+            : !aWon
+              ? "#70c270"
+              : "var(--text3)") +
+          '">' +
+          (rnd.defenderStrength != null ? rnd.defenderStrength : "?") +
+          "</td>";
+        html +=
+          '<td style="padding:3px 5px;text-align:center;color:var(--text2);white-space:nowrap">' +
+          esc(dStyleStr) +
+          "</td>";
+        html +=
+          '<td style="padding:3px 5px;text-align:center;color:#4ab04a;font-weight:600">' +
+          esc(aWon ? rnd.attackerName : rnd.defenderName) +
+          "</td>";
+        html +=
+          '<td style="padding:3px 5px;text-align:center;color:' +
+          reasonCol +
+          ';white-space:nowrap">' +
+          reason +
+          "</td>";
+        html += "</tr>";
+      }
+
+      html += "</tbody></table></div>";
+    }
+
+    html += "</div>";
+    return html;
+  };
+
+  App._renderWarHistorySection = function (history, myCampId) {
+    var html = '<div class="panel-box"><div class="panel-box-body">';
+    html +=
+      "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.95rem;margin-bottom:12px\">📜 Historia wojen</div>";
+    if (!history || history.length === 0) {
+      html +=
+        '<div style="color:var(--text3);font-size:0.83rem">Brak historii wojen.</div>';
+      html += "</div></div>";
+      return html;
+    }
+    for (var hi = 0; hi < history.length; hi++) {
+      var h = history[hi];
+      var isWin = h.winner === myCampId;
+      var resultText =
+        h.endReason === "battle"
+          ? isWin
+            ? "Wygrana"
+            : "Przegrana"
+          : "Zakończona";
+      var summaryColor =
+        h.endReason === "battle"
+          ? isWin
+            ? "#4ab04a"
+            : "#e05555"
+          : "var(--text3)";
+      var dateStr = h.endedAt
+        ? new Date(h.endedAt).toLocaleDateString("pl-PL")
+        : "?";
+      html +=
+        '<details style="margin-bottom:6px;border:1px solid var(--border2);border-radius:4px">';
+      html +=
+        '<summary style="padding:7px 10px;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-appearance:none">';
+      html +=
+        '<span style="font-size:0.82rem;color:var(--text);flex:1">' +
+        esc(h.attackerCampName) +
+        " vs " +
+        esc(h.defenderCampName) +
+        "</span>";
+      html +=
+        '<span style="font-size:0.78rem;color:var(--text3);white-space:nowrap">' +
+        esc(dateStr) +
+        "</span>";
+      html +=
+        '<span style="font-size:0.82rem;color:' +
+        summaryColor +
+        ';font-weight:600;white-space:nowrap">' +
+        resultText +
+        "</span>";
+      html += "</summary>";
+      html +=
+        '<div style="padding:8px 10px;border-top:1px solid var(--border2)">';
+      if (h.endReason === "battle") {
+        html += App._renderBattleReport({
+          rounds: h.rounds || [],
+          attackerCampName: h.attackerCampName,
+          defenderCampName: h.defenderCampName,
+          winnerCampName: h.winnerCampName,
+          loserCampName: h.loserCampName,
+          attackerCount: h.attackerCount,
+          defenderCount: h.defenderCount,
+          endedAt: h.endedAt,
+          isMyWin: isWin,
+        });
+      } else {
+        html +=
+          '<div style="color:var(--text3);font-size:0.8rem">Wojna zakończona bez bitwy.</div>';
+      }
+      html += "</div></details>";
+    }
+    html += "</div></div>";
+    return html;
   };
 
   App.warDeclare = async function () {
@@ -12870,6 +14206,624 @@ const App = (function () {
     } catch (e) {
       App.showNotification("Błąd połączenia.", "error");
     }
+  };
+
+  App._cinemaJoined = false;
+  App._cinemaPlayer = null;
+  App._cinemaState = null;
+  App._cinemaSyncInterval = null;
+  App._ytApiReady = false;
+  App._ytApiCallbacks = [];
+
+  document.addEventListener("visibilitychange", function () {
+    if (
+      document.visibilityState === "visible" &&
+      App._cinemaJoined &&
+      App.state.currentSection === "cinema"
+    ) {
+      App._cinemaSyncOnResume();
+    }
+  });
+
+  App._loadYtApi = function (cb) {
+    if (App._ytApiReady) {
+      cb();
+      return;
+    }
+    App._ytApiCallbacks.push(cb);
+    if (document.querySelector('script[src*="youtube.com/iframe_api"]')) return;
+    window.onYouTubeIframeAPIReady = function () {
+      App._ytApiReady = true;
+      App._ytApiCallbacks.forEach(function (f) {
+        try {
+          f();
+        } catch (e) {}
+      });
+      App._ytApiCallbacks = [];
+    };
+    var tag = document.createElement("script");
+    tag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(tag);
+  };
+
+  App.renderCinema = function () {
+    var container = document.getElementById("section-cinema");
+    if (!container) return;
+    if (App._cinemaPlayer) {
+      try {
+        App._cinemaPlayer.destroy();
+      } catch (e) {}
+      App._cinemaPlayer = null;
+      App._cinemaCurrentVideoId = null;
+      App._cinemaHasVoted = false;
+    }
+    container.innerHTML =
+      '<div class="panel-box"><div class="panel-box-body">' +
+      '<div class="section-title" style="margin-bottom:16px">🎬 Kino</div>' +
+      '<div style="max-width:800px;margin:0 auto">' +
+      '<div style="position:relative;padding-bottom:56.25%;background:#0a0806;border-radius:4px;overflow:hidden;border:1px solid var(--border)">' +
+      '<div id="yt-player" style="position:absolute;top:0;left:0;width:100%;height:100%"></div>' +
+      '<div id="cinema-overlay" style="position:absolute;top:0;left:0;width:100%;height:100%;z-index:2"></div>' +
+      '<div id="cinema-tap-play" onclick="App._cinemaTapPlay()" style="position:absolute;top:0;left:0;width:100%;height:100%;z-index:3;display:none;align-items:center;justify-content:center;cursor:pointer">' +
+      '<div style="background:rgba(0,0,0,0.65);border-radius:50%;width:72px;height:72px;display:flex;align-items:center;justify-content:center">' +
+      '<span style="color:#fff;font-size:2rem;margin-left:5px">&#9654;</span>' +
+      "</div>" +
+      "</div>" +
+      '<div id="cinema-no-video" style="position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--text3);font-size:0.95rem">' +
+      '<span style="font-size:2.5rem">🎬</span>' +
+      "<span>Brak aktualnego materiału w kinie</span>" +
+      "</div>" +
+      "</div>" +
+      '<div style="display:flex;align-items:center;gap:10px;margin-top:10px">' +
+      '<span style="font-size:0.8rem;color:var(--text3)">🔇</span>' +
+      '<input type="range" id="cinema-vol" min="0" max="100" value="' +
+      (parseInt(localStorage.getItem("mg_cinema_vol"), 10) || 80) +
+      '" style="flex:1;max-width:200px;cursor:pointer" oninput="App.cinemaSyncVol(this.value)">' +
+      '<span style="font-size:0.8rem;color:var(--text3)">🔊</span>' +
+      '<span id="cinema-time" style="margin-left:8px;font-size:0.8rem;color:var(--text3);font-variant-numeric:tabular-nums;white-space:nowrap"></span>' +
+      "</div>" +
+      '<div id="cinema-now-playing" style="margin-top:10px;font-size:0.85rem;color:var(--text3)"></div>' +
+      '<div id="cinema-watchers" style="margin-top:6px;font-size:0.82rem;color:var(--text3)">Na sali kinowej nie ma nikogo</div>' +
+      '<div id="cinema-skip-vote" style="margin-top:14px;display:none">' +
+      '<div style="background:var(--bg3);border:1px solid var(--border);border-radius:4px;padding:11px 14px">' +
+      '<div style="font-size:0.75rem;color:var(--text3);margin-bottom:7px;text-transform:uppercase;letter-spacing:0.05em">Głosowanie za pominięciem</div>' +
+      '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">' +
+      '<div style="flex:1;min-width:160px">' +
+      '<div style="height:6px;background:var(--bg2);border-radius:3px;overflow:hidden;margin-bottom:5px">' +
+      '<div id="cinema-vote-bar" style="height:100%;background:#e74c3c;border-radius:3px;transition:width 0.35s ease;width:0%"></div>' +
+      "</div>" +
+      '<span id="cinema-vote-count" style="font-size:0.78rem;color:var(--text3)">0 / 1 (1 widz)</span>' +
+      "</div>" +
+      '<button id="cinema-vote-btn" class="btn btn-secondary btn-sm" onclick="App.cinemaCastVote()" style="white-space:nowrap;flex-shrink:0">Pomiń film</button>' +
+      "</div>" +
+      "</div>" +
+      "</div>" +
+      "</div>" +
+      '<div style="max-width:800px;margin:20px auto 0">' +
+      '<div style="font-size:0.85rem;color:var(--text3);margin-bottom:8px">Dodaj film do kolejki (YouTube):</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<input type="text" id="cinema-url-input" placeholder="https://www.youtube.com/watch?v=..." style="flex:1;min-width:200px;background:var(--bg3);border:1px solid var(--border);border-radius:3px;color:var(--text);padding:8px 12px;font-size:0.85rem" onkeydown="if(event.key===\'Enter\')App.cinemaAddToQueue()">' +
+      '<button class="btn btn-primary btn-sm" onclick="App.cinemaAddToQueue()" style="width:auto;white-space:nowrap">Dodaj</button>' +
+      "</div>" +
+      '<div id="cinema-add-msg" style="font-size:0.8rem;min-height:18px;margin-top:6px"></div>' +
+      "</div>" +
+      '<div style="max-width:800px;margin:20px auto 0">' +
+      '<div id="cinema-queue-container"></div>' +
+      "</div>" +
+      "</div></div>";
+    if (App._cinemaState) {
+      App._updateCinemaUI();
+      App._updateCinemaWatchers(App._cinemaState.watchers || []);
+      if (App._cinemaState.current) {
+        App._cinemaInitPlayer(
+          App._cinemaState.current.videoId,
+          App._cinemaGetExpected(),
+        );
+      }
+    }
+  };
+
+  App._cinemaTapPlay = function () {
+    var tb = document.getElementById("cinema-tap-play");
+    if (tb) tb.style.display = "none";
+    if (!App._cinemaPlayer) return;
+    try {
+      App._cinemaPlayer.playVideo();
+      App._cinemaPlayer.seekTo(App._cinemaGetExpected(), true);
+    } catch (e) {}
+  };
+
+  App.cinemaSyncVol = function (val) {
+    var v = parseInt(val, 10);
+    localStorage.setItem("mg_cinema_vol", String(v));
+    if (App._cinemaPlayer && App._cinemaPlayer.setVolume) {
+      try {
+        App._cinemaPlayer.setVolume(v);
+      } catch (e) {}
+    }
+  };
+
+  App.cinemaCastVote = function () {
+    if (!App._cinemaJoined || !App.state.socket) return;
+    App.state.socket.emit("cinema:vote_skip");
+  };
+
+  App._updateCinemaVotes = function (voteData, hasVoted) {
+    var wrap = document.getElementById("cinema-skip-vote");
+    if (!wrap) return;
+    if (!App._cinemaState || !App._cinemaState.current) {
+      wrap.style.display = "none";
+      return;
+    }
+    wrap.style.display = "block";
+    var vd = voteData ||
+      (App._cinemaState && App._cinemaState.voteData) || {
+        votes: 0,
+        needed: 1,
+        watcherCount: 1,
+      };
+    var hv = hasVoted !== undefined ? hasVoted : App._cinemaHasVoted;
+    App._cinemaHasVoted = hv;
+    var pct =
+      vd.needed > 0
+        ? Math.min(100, Math.round((vd.votes / vd.needed) * 100))
+        : 0;
+    var bar = document.getElementById("cinema-vote-bar");
+    if (bar) bar.style.width = pct + "%";
+    var countEl = document.getElementById("cinema-vote-count");
+    if (countEl)
+      countEl.textContent =
+        vd.votes +
+        " / " +
+        vd.needed +
+        " (" +
+        vd.watcherCount +
+        " " +
+        (vd.watcherCount === 1 ? "widz" : "widzów") +
+        ")";
+    var btn = document.getElementById("cinema-vote-btn");
+    if (btn) {
+      if (hv) {
+        btn.textContent = "Cofnij głos";
+        btn.className = "btn btn-secondary btn-sm";
+        btn.style.borderColor = "#e74c3c";
+        btn.style.color = "#e74c3c";
+      } else {
+        btn.textContent = "Pomiń film";
+        btn.className = "btn btn-secondary btn-sm";
+        btn.style.borderColor = "";
+        btn.style.color = "";
+      }
+    }
+  };
+
+  App.cinemaDeleteOwnItem = function (id) {
+    var token = localStorage.getItem("mg_token");
+    if (!token) return;
+    fetch("/api/cinema/queue/" + encodeURIComponent(id), {
+      method: "DELETE",
+      headers: { Authorization: "Bearer " + token },
+    })
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (data) {
+        if (data.error) App.showNotification(data.error, "error");
+      })
+      .catch(function () {
+        App.showNotification("Błąd połączenia", "error");
+      });
+  };
+
+  App.cinemaJoin = function () {
+    if (App._cinemaJoined) return;
+    App._cinemaJoined = true;
+    if (App.state.socket) App.state.socket.emit("cinema:join");
+  };
+
+  App.cinemaLeave = function () {
+    if (!App._cinemaJoined) return;
+    App._cinemaJoined = false;
+    if (App.state.socket) App.state.socket.emit("cinema:leave");
+    if (App._cinemaSyncInterval) {
+      clearInterval(App._cinemaSyncInterval);
+      App._cinemaSyncInterval = null;
+    }
+    if (App._cinemaClockInterval) {
+      clearInterval(App._cinemaClockInterval);
+      App._cinemaClockInterval = null;
+    }
+    clearTimeout(App._cinemaTapTimeout);
+    if (App._cinemaPlayer) {
+      try {
+        App._cinemaPlayer.stopVideo();
+      } catch (e) {}
+    }
+  };
+
+  App._cinemaInitPlayer = function (videoId, startSeconds) {
+    App._cinemaCurrentVideoId = videoId;
+    App._loadYtApi(function () {
+      if (!App._cinemaJoined) return;
+      if (App._cinemaCurrentVideoId !== videoId) return;
+      var el = document.getElementById("yt-player");
+      if (!el) return;
+      var vol = parseInt(
+        (document.getElementById("cinema-vol") || {}).value || 80,
+        10,
+      );
+      var offset = Math.max(0, startSeconds || 0);
+
+      if (App._cinemaPlayer && App._cinemaPlayer.loadVideoById) {
+        try {
+          App._cinemaPlayer.loadVideoById({
+            videoId: videoId,
+            startSeconds: offset,
+          });
+          App._cinemaPlayer.setVolume(vol);
+          var nv = document.getElementById("cinema-no-video");
+          if (nv) nv.style.display = "none";
+          if (!App._cinemaSyncInterval) App._startCinemaSyncInterval();
+        } catch (e) {}
+        return;
+      }
+
+      App._cinemaPlayer = new YT.Player("yt-player", {
+        width: "100%",
+        height: "100%",
+        videoId: videoId,
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          disablekb: 1,
+          modestbranding: 1,
+          rel: 0,
+          iv_load_policy: 3,
+          playsinline: 1,
+          start: Math.floor(offset),
+        },
+        events: {
+          onReady: function (e) {
+            if (App._cinemaCurrentVideoId !== videoId) return;
+            try {
+              e.target.setVolume(vol);
+              e.target.seekTo(offset, true);
+              e.target.playVideo();
+              var nv2 = document.getElementById("cinema-no-video");
+              if (nv2) nv2.style.display = "none";
+              var dur = e.target.getDuration();
+              if (dur >= 30 && App.state.socket)
+                App.state.socket.emit("cinema:duration", { duration: dur });
+              App._startCinemaSyncInterval();
+            } catch (err) {}
+            clearTimeout(App._cinemaTapTimeout);
+            App._cinemaTapTimeout = setTimeout(function () {
+              if (!App._cinemaPlayer) return;
+              try {
+                if (App._cinemaPlayer.getPlayerState() === 1) return;
+              } catch (er) {}
+              var tb = document.getElementById("cinema-tap-play");
+              if (tb) tb.style.display = "flex";
+            }, 800);
+          },
+          onStateChange: function (e) {
+            if (App._cinemaCurrentVideoId !== videoId) return;
+            if (e.data === 1) {
+              if (!App._cinemaJoined) return;
+              clearTimeout(App._cinemaTapTimeout);
+              var tb2 = document.getElementById("cinema-tap-play");
+              if (tb2) tb2.style.display = "none";
+              if (!App._cinemaSyncInterval) App._startCinemaSyncInterval();
+              try {
+                var dur3 = e.target.getDuration();
+                if (dur3 >= 30 && App.state.socket)
+                  App.state.socket.emit("cinema:duration", { duration: dur3 });
+              } catch (err) {}
+            }
+            if (e.data === 0) {
+              if (
+                !App._cinemaJoined ||
+                !App._cinemaState ||
+                !App._cinemaState.current
+              )
+                return;
+              var dur2 = 0;
+              try {
+                dur2 = e.target.getDuration();
+              } catch (err) {}
+              if (App.state.socket)
+                App.state.socket.emit("cinema:ended", { duration: dur2 });
+            }
+          },
+        },
+      });
+    });
+  };
+
+  App._cinemaSetRef = function (offset) {
+    App._cinemaRefOffset = offset || 0;
+    App._cinemaRefTime = Date.now();
+  };
+
+  App._cinemaGetExpected = function () {
+    if (!App._cinemaState || !App._cinemaState.current) return 0;
+    var raw;
+    if (App._cinemaRefTime !== undefined) {
+      raw = App._cinemaRefOffset + (Date.now() - App._cinemaRefTime) / 1000;
+    } else {
+      raw = (Date.now() - App._cinemaState.current.startedAt) / 1000;
+    }
+    raw = Math.max(0, raw);
+    var dur = App._cinemaState.current.duration;
+    if (dur && dur > 0) raw = Math.min(raw, dur - 1);
+    return raw;
+  };
+
+  App._fmtCinemaTime = function (s) {
+    var t = Math.max(0, Math.floor(s));
+    var m = Math.floor(t / 60);
+    var sec = t % 60;
+    return m + ":" + (sec < 10 ? "0" : "") + sec;
+  };
+
+  App._updateCinemaTime = function () {
+    var el = document.getElementById("cinema-time");
+    if (!el) return;
+    if (!App._cinemaState || !App._cinemaState.current) {
+      el.textContent = "";
+      return;
+    }
+    var cur = App._cinemaState.current;
+    var posStr = App._fmtCinemaTime(App._cinemaGetExpected());
+    var durStr = cur.duration ? App._fmtCinemaTime(cur.duration) : "max 20:00";
+    el.textContent = posStr + " / " + durStr;
+  };
+
+  App._startCinemaSyncInterval = function () {
+    if (App._cinemaSyncInterval) clearInterval(App._cinemaSyncInterval);
+    if (App._cinemaClockInterval) clearInterval(App._cinemaClockInterval);
+    App._cinemaDeadTicks = 0;
+    App._cinemaSyncInterval = setInterval(function () {
+      if (
+        !App._cinemaPlayer ||
+        !App._cinemaState ||
+        !App._cinemaState.current ||
+        !App._cinemaJoined
+      )
+        return;
+      var pState;
+      try {
+        pState = App._cinemaPlayer.getPlayerState();
+      } catch (e) {
+        App._cinemaDeadTicks = (App._cinemaDeadTicks || 0) + 1;
+        if (App._cinemaDeadTicks >= 2) {
+          App._cinemaDeadTicks = 0;
+          App._cinemaPlayer = null;
+          App._cinemaCurrentVideoId = null;
+          App._cinemaInitPlayer(
+            App._cinemaState.current.videoId,
+            App._cinemaGetExpected(),
+          );
+        }
+        return;
+      }
+      App._cinemaDeadTicks = 0;
+      var expected = App._cinemaGetExpected();
+      if (pState === 2) {
+        try {
+          App._cinemaPlayer.seekTo(expected, true);
+          App._cinemaPlayer.playVideo();
+        } catch (e) {}
+        return;
+      }
+      if (pState !== 1) return;
+      var actual;
+      try {
+        actual = App._cinemaPlayer.getCurrentTime();
+      } catch (e) {
+        return;
+      }
+      if (Math.abs(actual - expected) > 4) {
+        try {
+          App._cinemaPlayer.seekTo(expected, true);
+        } catch (e) {}
+      }
+    }, 15000);
+    App._cinemaClockInterval = setInterval(App._updateCinemaTime, 1000);
+    App._updateCinemaTime();
+  };
+
+  App._cinemaSyncOnResume = function () {
+    if (!App._cinemaJoined || !App._cinemaState || !App._cinemaState.current)
+      return;
+    var expected = App._cinemaGetExpected();
+    if (!App._cinemaPlayer) {
+      App._cinemaInitPlayer(App._cinemaState.current.videoId, expected);
+      return;
+    }
+    var pState;
+    try {
+      pState = App._cinemaPlayer.getPlayerState();
+    } catch (e) {
+      App._cinemaPlayer = null;
+      App._cinemaCurrentVideoId = null;
+      App._cinemaInitPlayer(App._cinemaState.current.videoId, expected);
+      return;
+    }
+    if (pState === 2 || pState === 5 || pState === -1) {
+      try {
+        App._cinemaPlayer.seekTo(expected, true);
+        App._cinemaPlayer.playVideo();
+      } catch (e) {}
+    } else if (pState === 1) {
+      var actual = 0;
+      try {
+        actual = App._cinemaPlayer.getCurrentTime();
+      } catch (e) {}
+      if (Math.abs(actual - expected) > 8) {
+        try {
+          App._cinemaPlayer.seekTo(expected, true);
+        } catch (e) {}
+      }
+    }
+    if (!App._cinemaSyncInterval) App._startCinemaSyncInterval();
+  };
+
+  App._updateCinemaUI = function () {
+    var state = App._cinemaState;
+    if (!state) return;
+    var nowPlaying = document.getElementById("cinema-now-playing");
+    if (nowPlaying) {
+      if (state.current) {
+        nowPlaying.innerHTML =
+          '<strong style="color:var(--text)">Teraz:</strong> ' +
+          esc(state.current.title) +
+          ' <span style="color:var(--text3)">— dodał: ' +
+          esc(state.current.addedBy) +
+          "</span>";
+      } else {
+        nowPlaying.innerHTML = "";
+      }
+    }
+    var nv = document.getElementById("cinema-no-video");
+    if (nv) nv.style.display = state.current ? "none" : "flex";
+    App._updateCinemaVotes(state.voteData);
+    App._updateCinemaQueue();
+  };
+
+  App._updateCinemaQueue = function () {
+    var state = App._cinemaState;
+    var container = document.getElementById("cinema-queue-container");
+    if (!container) return;
+    var myName = App.state.character && App.state.character.name;
+    if (!state || !state.queue || !state.queue.length) {
+      container.innerHTML =
+        '<div style="color:var(--text3);font-size:0.82rem">Kolejka jest pusta</div>';
+      return;
+    }
+    var html =
+      '<div style="font-size:0.85rem;color:var(--text3);margin-bottom:8px">W kolejce (' +
+      state.queue.length +
+      "):</div>";
+    html += '<div style="display:flex;flex-direction:column;gap:4px">';
+    state.queue.forEach(function (item, i) {
+      var isOwn = myName && item.addedBy === myName;
+      html +=
+        '<div style="background:var(--bg3);border:1px solid var(--border);border-radius:3px;padding:7px 12px;font-size:0.82rem;display:flex;align-items:center;gap:8px">' +
+        '<span style="color:var(--text3);min-width:18px">' +
+        (i + 1) +
+        ".</span>" +
+        '<span style="flex:1;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+        esc(item.title) +
+        "</span>" +
+        '<span style="color:var(--text3);white-space:nowrap;flex-shrink:0">— ' +
+        esc(item.addedBy) +
+        "</span>" +
+        (isOwn
+          ? "<button onclick=\"App.cinemaDeleteOwnItem('" +
+            item.id +
+            '\')" style="background:none;border:1px solid var(--border);border-radius:3px;color:var(--text3);cursor:pointer;font-size:0.75rem;padding:2px 7px;flex-shrink:0;line-height:1.4" title="Usuń swój film">✕</button>'
+          : "") +
+        "</div>";
+    });
+    html += "</div>";
+    container.innerHTML = html;
+  };
+
+  App._updateCinemaWatchers = function (watchers) {
+    var el = document.getElementById("cinema-watchers");
+    if (!el) return;
+    if (!watchers || !watchers.length) {
+      el.textContent = "Na sali kinowej nie ma nikogo";
+      return;
+    }
+    el.innerHTML =
+      "Na sali kinowej siedzi" +
+      (watchers.length !== 1 ? "ą" : "") +
+      ' obecnie: <strong style="color:var(--text)">' +
+      watchers
+        .map(function (w) {
+          return esc(w);
+        })
+        .join(", ") +
+      "</strong>";
+  };
+
+  App._cinemaExtractId = function (url) {
+    if (!url || typeof url !== "string" || url.length > 300) return null;
+    if (!/(?:youtube\.com|youtu\.be)/i.test(url)) return null;
+    var pats = [
+      /[?&]v=([a-zA-Z0-9_-]{11})(?:[&\s#]|$)/,
+      /[?&]v=([a-zA-Z0-9_-]{11})$/,
+      /youtu\.be\/([a-zA-Z0-9_-]{11})(?:[?&\s#]|$)/,
+      /youtu\.be\/([a-zA-Z0-9_-]{11})$/,
+      /\/shorts\/([a-zA-Z0-9_-]{11})(?:[?&\s#]|$)/,
+      /\/shorts\/([a-zA-Z0-9_-]{11})$/,
+      /\/embed\/([a-zA-Z0-9_-]{11})(?:[?&\s#]|$)/,
+    ];
+    for (var i = 0; i < pats.length; i++) {
+      var m = url.match(pats[i]);
+      if (m) return m[1];
+    }
+    return null;
+  };
+
+  App.cinemaAddToQueue = function () {
+    var inp = document.getElementById("cinema-url-input");
+    var msg = document.getElementById("cinema-add-msg");
+    if (!inp || !msg) return;
+    var url = inp.value.trim();
+    if (!url) {
+      msg.style.color = "var(--danger)";
+      msg.textContent = "Wklej link YouTube.";
+      return;
+    }
+    var videoId = App._cinemaExtractId(url);
+    if (!videoId) {
+      msg.style.color = "var(--danger)";
+      msg.textContent = "Podaj prawidłowy link z YouTube.";
+      return;
+    }
+    var token = localStorage.getItem("mg_token");
+    if (!token) return;
+    msg.style.color = "var(--text3)";
+    msg.textContent = "Pobieranie tytułu...";
+    fetch("/api/cinema/title?videoId=" + encodeURIComponent(videoId), {
+      headers: { Authorization: "Bearer " + token },
+    })
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (td) {
+        var title = td && td.title ? td.title : videoId;
+        return fetch("/api/cinema/queue", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({ url: url, title: title }),
+        })
+          .then(function (r) {
+            return r.json();
+          })
+          .then(function (data) {
+            if (data.error) {
+              msg.style.color = "var(--danger)";
+              msg.textContent = data.error;
+            } else {
+              msg.style.color = "#4caf50";
+              msg.textContent = data.started
+                ? "Film uruchomiony!"
+                : "Dodano do kolejki!";
+              inp.value = "";
+            }
+          });
+      })
+      .catch(function () {
+        msg.style.color = "var(--danger)";
+        msg.textContent = "Błąd połączenia.";
+      });
   };
 
   return App;

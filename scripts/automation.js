@@ -1,10 +1,11 @@
 Ext.automation = {
   lastActivity: null,
   lastMonsterId: null,
+  arenaActive: false,
 
   async init() {
     Ext.automation.loop();
-
+    setInterval(Ext.automation.autoJoinWar, 30_000);
     socket.on("arena_finished", Ext.automation.onArenaFinished);
   },
 
@@ -16,6 +17,7 @@ Ext.automation = {
     Ext.automation.autoBurglary();
 
     setTimeout(Ext.automation.loop, 5000);
+    // 5 minutes
   },
 
   async autoArena() {
@@ -26,6 +28,8 @@ Ext.automation = {
     if (activity?.type === "brewing") return;
 
     if ((arenaState.cooldownUntil || 0) < Date.now()) {
+      Ext.automation.arenaActive = true;
+
       Ext.automation.lastActivity =
         activity?.type || (App.state.inMine ? "mining" : "");
       if (Ext.automation.lastActivity === "hunting")
@@ -91,6 +95,46 @@ Ext.automation = {
     }
   },
 
+  async autoJoinWar() {
+    const res = await fetch("/api/war/state", {
+      headers: { Authorization: "Bearer " + token },
+    });
+    if (!res.ok) {
+      container.innerHTML =
+        '<div class="panel-box"><div class="panel-box-body" style="color:#e05555">Błąd ładowania.</div></div>';
+      return;
+    }
+    const data = await res.json();
+    App.state.warData = data;
+    console.log(data);
+
+    var wars = data?.wars ?? [];
+    wars.forEach(async (war) => {
+      if (
+        (war.status === "active" || war.status === "countdown") &&
+        !war.iAmJoined
+      ) {
+        await fetch("/api/war/join", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({ warId: war.id }),
+        });
+
+        await fetch("/api/war/style", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({ warId: war.id, style: "balanced" }),
+        });
+      }
+    });
+  },
+
   async autoRob() {
     if (!App.state.character.skills?.kieszonkowiec) return;
 
@@ -119,6 +163,7 @@ Ext.automation = {
   },
 
   onArenaFinished() {
+    Ext.automation.arenaActive = false;
     if (!Ext.automation.lastActivity) return;
     switch (Ext.automation.lastActivity) {
       case "foraging":

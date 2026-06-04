@@ -39,6 +39,7 @@ Ext.gold = {
           return s.yieldItemId;
         }),
         Object.keys(App.POTION_RECIPES || {}),
+        Array.from(App.FORAGING_IDS),
       ),
     );
     const ORE_IDS_SELL = App.CRAFT_NOSELL;

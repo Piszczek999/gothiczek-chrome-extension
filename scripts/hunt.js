@@ -1,38 +1,78 @@
 Ext.hunt = {
-  huntRatio: parseFloat(localStorage.getItem("hunt_ratio")) || 0.5,
-  availableMonsters: [],
-  availableMonstersTurbo: [],
+  _expGoldRatio: parseFloat(localStorage.getItem("hunt_ratio")) ?? 0.5,
+  sortedMonsters: [],
+  sortedMonstersTurbo: [],
+  monsterStats: new Map(),
 
-  init() {
-    hookFunctionn(App, "renderMonsters", Ext.hunt.onHuntSection);
-    if (App.state.currentSection == "hunt") Ext.hunt.onHuntSection();
+  get expGoldRatio() {
+    return Ext.hunt._expGoldRatio;
+  },
+  set expGoldRatio(value) {
+    Ext.hunt._expGoldRatio = value;
+    localStorage.setItem("hunt_ratio", value);
+
+    Ext.hunt.updateMonstersStats();
   },
 
-  onHuntSection() {
-    Ext.hunt.updateAvailableMonsters();
-    Ext.hunt.addExpPerHourToMonsters();
-    Ext.hunt.addGoldPerHourToMonsters();
-    Ext.hunt.addPriorityHelper(() => {
-      const turboLabel = document.getElementById("hunt-turbo-label");
-      if (turboLabel) Ext.hunt.updateTurboLabel(turboLabel);
-    });
-    if (Ext.hunt.availableMonsters.length > 1) Ext.hunt.addTurboButton();
+  init() {
+    hookFunctionn(App, "renderMonsters", Ext.hunt.onRenderMonsters);
+    if (App.state.currentSection == "hunt") Ext.hunt.onRenderMonsters();
+  },
+
+  onRenderMonsters() {
+    Ext.hunt.updateMonstersStats();
+    Ext.hunt.renderMonsterStats();
+    Ext.hunt.addPriorityHelper();
+    if (Ext.hunt.sortedMonsters.length > 1) Ext.hunt.addTurboButton();
   },
 
   // ─── Stats ──────────────────────────────────────────────────────────────────
 
-  addExpPerHourToMonsters() {
-    Ext.hunt.renderStatToMonsters(
-      (monsterId) =>
-        `Exp na godzinę: ${Ext.hunt.getExpPerHour(monsterId).toFixed(2)}`,
-    );
+  renderMonsterStats() {
+    Ext.hunt.renderStatToMonsters((monsterId, monsterElement) => {
+      const monster = Ext.hunt.monsterStats.get(monsterId);
+
+      if (!monster) return ["?", "?"];
+
+      return [
+        `⭐ ${monster.expPerHour.toFixed(2)}/h`,
+        `🪙 ${monster.goldPerHour.toFixed(2)}/h`,
+      ];
+    });
   },
 
-  addGoldPerHourToMonsters() {
-    Ext.hunt.renderStatToMonsters(
-      (monsterId) =>
-        `Złoto na godzinę: ${Ext.hunt.getGoldPerHour(monsterId).toFixed(2)}`,
-    );
+  renderStatToMonsters(labelFn) {
+    const grid = document.getElementById("monsters-grid");
+    if (!grid) return;
+
+    [...grid.children].forEach((element, i) => {
+      const stats = element.querySelector(".mon-stats");
+      if (!stats) return;
+
+      labelFn(i, element).forEach((text) => {
+        const stat = document.createElement("span");
+        stat.className = "mon-stat";
+        stat.innerHTML = `<span style="color:#9dff00">${text}</span>`;
+        stats.appendChild(stat);
+      });
+    });
+  },
+
+  buildMonsterStats(monster) {
+    const expPerHour = Ext.hunt.getExpPerHour(monster.id);
+    const goldPerHour = Ext.hunt.getGoldPerHour(monster.id);
+
+    const expPerHourTurbo = Ext.hunt.getExpPerHourTurbo(monster.id);
+
+    const goldPerHourTurbo = Ext.hunt.getGoldPerHourTurbo(monster.id);
+
+    return {
+      ...monster,
+      expPerHour,
+      goldPerHour,
+      expPerHourTurbo,
+      goldPerHourTurbo,
+    };
   },
 
   // ─── Calculations ────────────────────────────────────────────────────────────
@@ -74,61 +114,16 @@ Ext.hunt = {
   },
 
   getGoldPerHourTurbo(monsterId) {
-    const monster = App.state.gameData.monsters[monsterId];
-    const damage = App.state.character.damage;
-    const waitTime = App.state.character.skills?.tropiciel ? 4.5 : 6;
-    const huntTime = Ext.hunt.getHuntTime(monster.hp, damage);
-    const cycleKills = Math.ceil(20 / huntTime);
-    const cycleTime = cycleKills * huntTime - waitTime + 0.1; // 0.1s latency
+    const { kills, cycleTime } = Ext.hunt.calculateTurboCycle(monsterId);
 
-    return (
-      (3600 / cycleTime) * cycleKills * Ext.hunt.getAvgGoldPerKill(monsterId)
-    );
+    return (3600 / cycleTime) * kills * Ext.hunt.getAvgGoldPerKill(monsterId);
   },
 
   getExpPerHourTurbo(monsterId) {
-    const monster = App.state.gameData.monsters[monsterId];
-    const damage = App.state.character.damage;
-    const waitTime = App.state.character.skills?.tropiciel ? 4.5 : 6;
-    const huntTime = Ext.hunt.getHuntTime(monster.hp, damage);
-    const cycleKills = Math.ceil(20 / huntTime);
-    const cycleTime = cycleKills * huntTime - waitTime + 0.1; // 0.1s latency
+    const { monster, kills, cycleTime } =
+      Ext.hunt.calculateTurboCycle(monsterId);
 
-    return (3600 / cycleTime) * cycleKills * monster.exp;
-  },
-
-  getMonsterScore(monsterId) {
-    const r = Ext.hunt.huntRatio;
-    const monsters = Ext.hunt.availableMonsters;
-
-    const maxExp = Math.max(
-      ...monsters.map((m) => Ext.hunt.getExpPerHour(m.id)),
-    );
-    const maxGold = Math.max(
-      ...monsters.map((m) => Ext.hunt.getGoldPerHour(m.id)),
-    );
-
-    const exp = Ext.hunt.getExpPerHour(monsterId) / (maxExp || 1);
-    const gold = Ext.hunt.getGoldPerHour(monsterId) / (maxGold || 1);
-
-    return r * exp + (1 - r) * gold;
-  },
-
-  getMonsterScoreTurbo(monsterId) {
-    const r = Ext.hunt.huntRatio;
-    const monsters = Ext.hunt.availableMonsters;
-
-    const maxExp = Math.max(
-      ...monsters.map((m) => Ext.hunt.getExpPerHourTurbo(m.id)),
-    );
-    const maxGold = Math.max(
-      ...monsters.map((m) => Ext.hunt.getGoldPerHourTurbo(m.id)),
-    );
-
-    const exp = Ext.hunt.getExpPerHourTurbo(monsterId) / (maxExp || 1);
-    const gold = Ext.hunt.getGoldPerHourTurbo(monsterId) / (maxGold || 1);
-
-    return r * exp + (1 - r) * gold;
+    return (3600 / cycleTime) * kills * monster.exp;
   },
 
   switchTurboMode() {
@@ -138,55 +133,97 @@ Ext.hunt = {
   },
 
   onTickUpdate(data) {
+    if (Ext.automation?.arenaActive) return;
+
     if (data.expGained && !App.state.huntSwitchTimer) {
       const currentMonsterId = App.state.character.activity.monsterId;
-      const monsters = Ext.hunt.availableMonstersTurbo.slice(0, 2);
+      const monsters = Ext.hunt.sortedMonstersTurbo.slice(0, 2);
       const nextId =
         monsters[0].id === currentMonsterId ? monsters[1].id : monsters[0].id;
       App.doStartHunt(nextId);
     }
   },
 
-  // ─── UI ──────────────────────────────────────────────────────────────────────
+  calculateTurboCycle(monsterId) {
+    const monster = App.state.gameData.monsters[monsterId];
+    const damage = App.state.character.damage;
 
-  renderStatToMonsters(labelFn) {
-    const monstersGrid = document.getElementById("monsters-grid");
-    if (!monstersGrid) return;
+    const waitTime = App.state.character.skills?.tropiciel ? 4.5 : 6;
 
-    [...monstersGrid.children].forEach((element, i) => {
-      const monStats = element.querySelector(".mon-stats");
-      if (!monStats) return;
+    const huntTime = Ext.hunt.getHuntTime(monster.hp, damage);
 
-      const stat = document.createElement("span");
-      stat.className = "mon-stat";
+    const kills = Math.ceil(20 / huntTime);
 
-      const inner = document.createElement("span");
-      inner.textContent = labelFn(i);
-      inner.style.color = "#9dff00";
+    const cycleTime = kills * huntTime - waitTime + 0.1;
 
-      stat.appendChild(inner);
-      monStats.appendChild(stat);
-    });
+    return { monster, kills, cycleTime };
   },
 
-  updateAvailableMonsters() {
+  // ─── UI ──────────────────────────────────────────────────────────────────────
+
+  refreshTurboButton(button) {
+    const active = Ext.hunt.turboActive;
+
+    button.textContent = active ? "Turbo On" : "Turbo Off";
+
+    button.className = active ? "btn btn-primary" : "btn btn-secondary";
+  },
+
+  refreshLabels() {
+    const priority = document.getElementById("hunt-ratio-label");
+
+    if (priority) Ext.hunt.updatePriorityLabel(priority);
+
+    const turbo = document.getElementById("hunt-turbo-label");
+
+    if (turbo) Ext.hunt.updateTurboLabel(turbo);
+  },
+
+  updateMonstersStats() {
+    Ext.hunt.monsterStats.clear();
     const char = App.state.character;
 
-    const available = App.state.gameData.monsters.filter((m) => {
-      const locked = char.level < (m.levelReq || 1);
-      const defLocked = (char.defense || 0) < (m.defenseReq || 0);
-      return !locked && !defLocked;
+    const monsters = App.state.gameData.monsters.map((monster) => {
+      const stats = Ext.hunt.buildMonsterStats(monster);
+
+      Ext.hunt.monsterStats.set(monster.id, stats);
+
+      return stats;
+    });
+    const available = monsters.filter(
+      (m) =>
+        char.level >= (m.levelReq || 1) &&
+        (char.defense || 0) >= (m.defenseReq || 0),
+    );
+
+    const maxExp = Math.max(...available.map((m) => m.expPerHour), 1);
+    const maxGold = Math.max(...available.map((m) => m.goldPerHour), 1);
+
+    const maxExpTurbo = Math.max(...available.map((m) => m.expPerHourTurbo), 1);
+    const maxGoldTurbo = Math.max(
+      ...available.map((m) => m.goldPerHourTurbo),
+      1,
+    );
+
+    const r = Ext.hunt.expGoldRatio;
+
+    available.forEach((monster) => {
+      monster.score =
+        r * (monster.expPerHour / maxExp) +
+        (1 - r) * (monster.goldPerHour / maxGold);
+
+      monster.scoreTurbo =
+        r * (monster.expPerHourTurbo / maxExpTurbo) +
+        (1 - r) * (monster.goldPerHourTurbo / maxGoldTurbo);
     });
 
-    Ext.hunt.availableMonsters = available;
-    Ext.hunt.availableMonsters = available.sort(
-      (a, b) => Ext.hunt.getMonsterScore(b.id) - Ext.hunt.getMonsterScore(a.id),
+    Ext.hunt.sortedMonsters = [...available].sort((a, b) => b.score - a.score);
+
+    Ext.hunt.sortedMonstersTurbo = [...available].sort(
+      (a, b) => b.scoreTurbo - a.scoreTurbo,
     );
-    Ext.hunt.availableMonstersTurbo = available.sort(
-      (a, b) =>
-        Ext.hunt.getMonsterScoreTurbo(b.id) -
-        Ext.hunt.getMonsterScoreTurbo(a.id),
-    );
+
+    Ext.hunt.refreshLabels();
   },
 
   addTurboButton() {
@@ -206,16 +243,14 @@ Ext.hunt = {
 
     button.addEventListener("click", () => {
       Ext.hunt.switchTurboMode();
-      button.textContent = Ext.hunt.turboActive ? "Turbo On" : "Turbo Off";
-      button.classList.toggle("btn-secondary", !Ext.hunt.turboActive);
-      button.classList.toggle("btn-primary", Ext.hunt.turboActive);
+      Ext.hunt.refreshTurboButton(button);
     });
 
     title.appendChild(button);
     title.appendChild(turboLabel);
   },
 
-  addPriorityHelper(onUpdate) {
+  addPriorityHelper() {
     const title = document.querySelector("#section-hunt > div.section-title");
     if (!title || document.getElementById("hunt-ratio-wrapper")) return;
 
@@ -232,7 +267,7 @@ Ext.hunt = {
     slider.min = "0";
     slider.max = "1";
     slider.step = "0.01";
-    slider.value = String(Ext.hunt.huntRatio);
+    slider.value = String(Ext.hunt.expGoldRatio);
 
     const expLabel = document.createElement("span");
     expLabel.textContent = "⭐";
@@ -241,29 +276,11 @@ Ext.hunt = {
     const valueLabel = document.createElement("span");
     valueLabel.id = "hunt-ratio-label";
 
-    const updateLabel = () => {
-      const monster = Ext.hunt.availableMonsters[0];
-      if (!monster) {
-        valueLabel.innerHTML = "<span>Brak potworów</span>";
-        return;
-      }
-      const expPerHour = Ext.hunt.getExpPerHour(monster.id).toFixed(2);
-      const goldPerHour = Ext.hunt.getGoldPerHour(monster.id).toFixed(2);
-      valueLabel.innerHTML = `
-        <span>${monster.name}</span>
-        <span>⭐ ${expPerHour}/h</span>
-        <span>🪙 ${goldPerHour}/h</span>
-      `;
-    };
+    Ext.hunt.updatePriorityLabel(valueLabel);
 
-    updateLabel();
-
+    // Setting expGoldRatio triggers updateAvailableMonsters + refreshUI
     slider.addEventListener("input", () => {
-      Ext.hunt.huntRatio = parseFloat(slider.value);
-      localStorage.setItem("hunt_ratio", Ext.hunt.huntRatio);
-      Ext.hunt.updateAvailableMonsters();
-      updateLabel();
-      onUpdate?.();
+      Ext.hunt.expGoldRatio = parseFloat(slider.value);
     });
 
     wrapper.appendChild(goldLabel);
@@ -274,43 +291,54 @@ Ext.hunt = {
     title.appendChild(wrapper);
   },
 
+  updatePriorityLabel(label) {
+    const monster = Ext.hunt.sortedMonsters[0];
+    if (!monster) {
+      label.innerHTML = "<span>Brak potworów</span>";
+      return;
+    }
+    const { expPerHour, goldPerHour } = monster;
+
+    label.innerHTML = `
+        <span>${monster.name}</span>
+        <span>⭐ ${expPerHour.toFixed(2)}/h</span>
+        <span>🪙 ${goldPerHour.toFixed(2)}/h</span>
+    `;
+  },
+
   updateTurboLabel(turboLabel) {
-    const monsters = Ext.hunt.availableMonstersTurbo.slice(0, 2);
+    const monsters = Ext.hunt.sortedMonstersTurbo.slice(0, 2);
     if (!monsters.length) {
       turboLabel.innerHTML = "<span>Brak potworów</span>";
       return;
     }
 
-    const avgExp = (
-      monsters.reduce((sum, m) => sum + Ext.hunt.getExpPerHourTurbo(m.id), 0) /
-      monsters.length
-    ).toFixed(2);
-    const avgGold = (
-      monsters.reduce((sum, m) => sum + Ext.hunt.getGoldPerHourTurbo(m.id), 0) /
-      monsters.length
-    ).toFixed(2);
+    const avgExp =
+      monsters.reduce((sum, m) => sum + m.expPerHourTurbo, 0) / monsters.length;
+
+    const avgGold =
+      monsters.reduce((sum, m) => sum + m.goldPerHourTurbo, 0) /
+      monsters.length;
 
     const monstersHtml = monsters
-      .map((monster) => {
-        const expPerHour = Ext.hunt.getExpPerHourTurbo(monster.id).toFixed(2);
-        const goldPerHour = Ext.hunt.getGoldPerHourTurbo(monster.id).toFixed(2);
-        return `
-      <span class="hunt-turbo-monster">
-        <span>${monster.name}</span>
-        <span>⭐ ${expPerHour}/h</span>
-        <span>🪙 ${goldPerHour}/h</span>
-      </span>
-    `;
-      })
+      .map(
+        (monster) => `
+            <span class="hunt-turbo-monster">
+                <span>${monster.name}</span>
+                <span>⭐ ${monster.expPerHourTurbo.toFixed(2)}/h</span>
+                <span>🪙 ${monster.goldPerHourTurbo.toFixed(2)}/h</span>
+            </span>
+        `,
+      )
       .join("");
 
     turboLabel.innerHTML = `
-    ${monstersHtml}
-    <span class="hunt-turbo-monster hunt-turbo-avg">
-      <span>Średnia</span>
-      <span>⭐ ${avgExp}/h</span>
-      <span>🪙 ${avgGold}/h</span>
-    </span>
-  `;
+      ${monstersHtml}
+      <span class="hunt-turbo-monster hunt-turbo-avg">
+        <span>Średnia</span>
+        <span>⭐ ${avgExp.toFixed(2)}/h</span>
+        <span>🪙 ${avgGold.toFixed(2)}/h</span>
+      </span>
+    `;
   },
 };
