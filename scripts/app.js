@@ -418,6 +418,27 @@ const App = (function () {
     if (lbl) lbl.textContent = n + " linii";
   };
 
+  App.getStickyHeader = function () {
+    return localStorage.getItem("mg_sticky_header") === "1";
+  };
+
+  App.applyStickyHeader = function () {
+    document.body.classList.toggle("sticky-header", App.getStickyHeader());
+  };
+
+  App.setStickyHeader = function (val) {
+    localStorage.setItem("mg_sticky_header", val ? "1" : "0");
+    App.applyStickyHeader();
+    App._updateActivityTimers();
+    var btn = document.getElementById("opt-sticky-header-btn");
+    if (btn) {
+      btn.style.background = val ? "rgba(200,160,60,0.12)" : "transparent";
+      btn.style.border = "1px solid " + (val ? "var(--gold)" : "var(--border)");
+      btn.style.color = val ? "var(--gold)" : "var(--text3)";
+      btn.textContent = val ? "Włączony" : "Wyłączony";
+    }
+  };
+
   App.getMonsterImg = function (monsterId, forActivity) {
     var id = parseInt(monsterId) || 0;
     var mode = App.getMonsterMode();
@@ -579,6 +600,24 @@ const App = (function () {
     }
   };
 
+  App.openPrivacyModal = function () {
+    document.getElementById("privacy-modal").classList.remove("hidden");
+  };
+  App.closePrivacyModal = function () {
+    document.getElementById("privacy-modal").classList.add("hidden");
+  };
+  App.acceptPrivacyNotice = function () {
+    localStorage.setItem("mg_privacy_v1", "1");
+    document.getElementById("privacy-notice-modal").classList.add("hidden");
+  };
+  App._checkPrivacyNotice = function () {
+    if (!localStorage.getItem("mg_privacy_v1")) {
+      document
+        .getElementById("privacy-notice-modal")
+        .classList.remove("hidden");
+    }
+  };
+
   App.doRegister = async function () {
     const login = document.getElementById("reg-user").value.trim();
     const password = document.getElementById("reg-pass").value;
@@ -586,6 +625,11 @@ const App = (function () {
     const errEl = document.getElementById("register-error");
     errEl.textContent = "";
     errEl.classList.add("hidden");
+    if (!document.getElementById("reg-privacy").checked) {
+      errEl.textContent = "Zaakceptuj politykę prywatności, aby kontynuować.";
+      errEl.classList.remove("hidden");
+      return;
+    }
     if (password !== password2) {
       errEl.textContent = "Hasła się nie zgadzają";
       errEl.classList.remove("hidden");
@@ -617,6 +661,13 @@ const App = (function () {
   };
 
   App.logout = function () {
+    var _logoutToken = localStorage.getItem("mg_token");
+    if (_logoutToken) {
+      fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + _logoutToken },
+      }).catch(function () {});
+    }
     localStorage.removeItem("mg_token");
     localStorage.removeItem("mg_userId");
     if (App.state.socket) App.state.socket.disconnect();
@@ -664,6 +715,26 @@ const App = (function () {
     } catch (e) {
       App.showScreen("auth-screen");
     }
+  };
+
+  App._softRefreshInventory = async function () {
+    var token = localStorage.getItem("mg_token");
+    if (!token || !App.state.character) return;
+    try {
+      var res = await fetch("/api/game/character", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!res.ok) return;
+      var data = await res.json();
+      var fresh = data.character || data;
+      if (!App.state.character) return;
+      if (fresh.inventory !== undefined)
+        App.state.character.inventory = fresh.inventory;
+      if (fresh.gold !== undefined) App.state.character.gold = fresh.gold;
+      if (App.state.currentSection === "crafting") App.renderCrafting();
+      else if (App.state.currentSection === "alchemy") App.renderAlchemy();
+      else if (App.state.currentSection === "bag") App.renderBag();
+    } catch (e) {}
   };
 
   App.createCharacter = async function () {
@@ -799,6 +870,7 @@ const App = (function () {
     App.music.init();
     App.loadEmojis();
     App._checkNewsUnread();
+    App._checkPrivacyNotice();
     App.showSection("hunt");
     if (App.state.rankInterval) clearInterval(App.state.rankInterval);
     App.state.rankInterval = setInterval(function () {
@@ -1111,6 +1183,12 @@ const App = (function () {
           return;
         }
         App.state.socket.emit("tavern_get_state");
+        if (
+          App.state.currentChatChannel &&
+          App.state.currentChatChannel !== "general"
+        ) {
+          App.state.socket.emit("camp_chat_get_state");
+        }
         if (App.state.inMine) {
           App.mineGame.rejoin();
         }
@@ -1154,15 +1232,11 @@ const App = (function () {
       });
       App.state.socket.on("war_declaration", function (data) {
         App.showNotification(
-          esc(data.attackerCampName) + " wypowiedział wam wojnę!",
+          (data.attackerCampName || "?") +
+            " wypowiedział wam wojnę! Zbierzcie siły!",
           "error",
         );
-        if (
-          App.state.currentSection === "camp" &&
-          App.state.campTab === "war"
-        ) {
-          App._fetchAndRenderWarTab();
-        }
+        App._fetchAndRenderWarTab();
       });
       App.state.socket.on("war_reward", function (data) {
         App.state.lastBattleResult = data;
@@ -1184,18 +1258,23 @@ const App = (function () {
           }
           App.updateCharacterUI();
         }
+        var _warTypeName = data.warType === "napad" ? "Napad" : "Ustawka";
         if (data.isWinner) {
           App.showNotification(
-            "Wygrałeś wojnę! +" +
+            "Wygrałeś " +
+              _warTypeName +
+              "! +" +
               data.gold +
               "zł, +" +
               data.exp +
               " EXP, Medal Bitewny",
             "success",
           );
+        } else if (data.warType === "napad") {
+          App.showNotification("Twój obóz został napadnięty.", "error");
         } else {
           App.showNotification(
-            "Przegrałeś wojnę. +" + data.gold + "zł, +" + data.exp + " EXP",
+            "Przegrałeś Ustawkę. +" + data.gold + "zł, +" + data.exp + " EXP",
             "default",
           );
         }
@@ -1286,16 +1365,36 @@ const App = (function () {
         App.state.titlesData = data;
         App.state._titleCooldownExpiry =
           Date.now() + (data.cooldownRemainingMs || 0);
+        App.state._titleCooldownExpiry2 =
+          Date.now() + (data.cooldownRemainingMs2 || 0);
+        var char = App.state.character;
+        if (char) {
+          if (data.equippedTitle !== undefined)
+            char.equippedTitle = data.equippedTitle;
+          if (data.equippedTitle2 !== undefined)
+            char.equippedTitle2 = data.equippedTitle2;
+        }
         if (App.state.currentSection === "titles") App._renderTitlesUI();
       });
       App.state.socket.on("title_changed", function (data) {
         var char = App.state.character;
-        if (char) char.equippedTitle = data.equippedTitle;
-        App.state._titleCooldownExpiry =
-          Date.now() + (data.cooldownMs || 60000);
+        if (char) {
+          char.equippedTitle = data.equippedTitle;
+          char.equippedTitle2 = data.equippedTitle2;
+        }
+        if (data.slot === 2) {
+          App.state._titleCooldownExpiry2 =
+            Date.now() + (data.cooldownMs || 60000);
+        } else {
+          App.state._titleCooldownExpiry =
+            Date.now() + (data.cooldownMs || 60000);
+        }
         if (App.state.currentSection === "titles") App.renderTitles();
         var label = data.titleName ? "(" + data.titleName + ")" : "brak";
-        App.showNotification("Tytuł zmieniony: " + label, "success");
+        App.showNotification(
+          "Tytuł " + (data.slot === 2 ? "2" : "1") + " zmieniony: " + label,
+          "success",
+        );
       });
       App.state.socket.on("title_error", function (data) {
         if (data && data.error) App.showNotification(data.error, "error");
@@ -1303,6 +1402,14 @@ const App = (function () {
       App.state.socket.on("mine_player_title_changed", function (data) {
         if (!App.mineGame) return;
         App.mineGame._onPlayerTitleChanged(data);
+      });
+      App.state.socket.on("supporter_title_granted", function () {
+        App.state.titlesData = null;
+        if (App.state.socket) App.state.socket.emit("titles_get");
+        App.showInfoModal(
+          "☕ Dziękujemy za wsparcie!",
+          "Otrzymałeś tytuł Wspierającego. Możesz go założyć w zakładce Tytuły.\n\nDziękujemy, że wspierasz Gothiczek.pl!",
+        );
       });
       App.state.socket.on("prison_update", function (data) {
         App.state.prisonData = data.prisoners || [];
@@ -1367,8 +1474,11 @@ const App = (function () {
               App.state.socket.emit("fp_report", fp);
             })
             .catch(function () {});
-        if (App._cinemaJoined && App.state.socket)
+        if (App._cinemaJoined && App.state.socket) {
           App.state.socket.emit("cinema:join");
+          if (App.state.currentSection === "cinema")
+            App.state.socket.emit("cinema:tab_active");
+        }
       });
       App.state.socket.on("cinema:state", function (data) {
         App._cinemaState = data;
@@ -1774,6 +1884,8 @@ const App = (function () {
     if (data.inventory !== undefined) {
       char.inventory = data.inventory;
       if (App.state.currentSection === "bag") App.renderBag();
+      else if (App.state.currentSection === "crafting") App.renderCrafting();
+      else if (App.state.currentSection === "alchemy") App.renderAlchemy();
     }
     if (data.arenaState !== undefined) {
       const prevActive = char.arenaState && char.arenaState.active;
@@ -1791,6 +1903,8 @@ const App = (function () {
     }
     if (data.equippedTitle !== undefined)
       char.equippedTitle = data.equippedTitle;
+    if (data.equippedTitle2 !== undefined)
+      char.equippedTitle2 = data.equippedTitle2;
     App.updateCharacterUI(char);
     if (data.offlineEvents && data.offlineEvents.length > 0)
       App.showOfflineSummary(data.offlineEvents);
@@ -1942,7 +2056,8 @@ const App = (function () {
       App.mineGame.pause();
     }
     if (App.state.currentSection === "cinema" && name !== "cinema") {
-      App.cinemaLeave();
+      if (App._cinemaJoined && App.state.socket)
+        App.state.socket.emit("cinema:tab_inactive");
     }
     App.state.currentSection = name;
     [
@@ -1996,9 +2111,18 @@ const App = (function () {
       if (_mpb)
         _mpb.innerHTML = App._renderPotionQuickBar(["mikstura_kopacza"]);
     }
-    if (name === "crafting") App.renderCrafting();
-    if (name === "alchemy") App.renderAlchemy();
-    if (name === "bag") App.renderBag();
+    if (name === "crafting") {
+      App.renderCrafting();
+      App._softRefreshInventory();
+    }
+    if (name === "alchemy") {
+      App.renderAlchemy();
+      App._softRefreshInventory();
+    }
+    if (name === "bag") {
+      App.renderBag();
+      App._softRefreshInventory();
+    }
     if (name === "rank") App.renderRanking(true);
     if (name === "titles") App.renderTitles();
     if (name === "daily") App.renderDailyReward();
@@ -2008,8 +2132,14 @@ const App = (function () {
     if (name === "tickets") App.renderTickets();
     if (name === "forum") App.renderForum();
     if (name === "cinema") {
-      App.cinemaJoin();
-      App.renderCinema();
+      if (!App._cinemaRendered) {
+        App.cinemaJoin();
+        App.renderCinema();
+      } else {
+        if (App._cinemaJoined && App.state.socket)
+          App.state.socket.emit("cinema:tab_active");
+        App._cinemaSyncOnResume();
+      }
     }
     if (name === "skills") App.renderSkills();
     if (name === "thieves") App.renderThievesGuild();
@@ -4041,6 +4171,14 @@ const App = (function () {
 
   App.fixServerTimestamps = function (char) {
     if (!char) return;
+    if (char.serverNow && typeof char.serverNow === "number") {
+      var _tsOff = char.serverNow - Date.now();
+      if (char.robCooldownUntil) char.robCooldownUntil -= _tsOff;
+      if (char.burglaryCooldownUntil) char.burglaryCooldownUntil -= _tsOff;
+      if (char.robberyProtectionUntil) char.robberyProtectionUntil -= _tsOff;
+      if (char.lastMineLootAt) char.lastMineLootAt -= _tsOff;
+      delete char.serverNow;
+    }
     var a = char.activity;
     if (a && a.type === "brewing" && typeof a.remainingMs === "number") {
       a.brewEndTime = Date.now() + a.remainingMs;
@@ -4074,9 +4212,13 @@ const App = (function () {
       ipr.expiresAt = Date.now() + ipr.remainingMs;
     }
     var as = char.arenaState;
-    if (as && as.active && as.nextBattleAt && as.serverNow) {
-      var arenaRemaining = as.nextBattleAt - as.serverNow;
-      as.nextBattleAt = Date.now() + Math.max(0, arenaRemaining);
+    if (as && as.serverNow) {
+      var _arenaOff = as.serverNow - Date.now();
+      if (as.active && as.nextBattleAt) {
+        var arenaRemaining = as.nextBattleAt - as.serverNow;
+        as.nextBattleAt = Date.now() + Math.max(0, arenaRemaining);
+      }
+      if (as.cooldownUntil) as.cooldownUntil -= _arenaOff;
       delete as.serverNow;
     }
   };
@@ -4244,6 +4386,26 @@ const App = (function () {
         );
       })() +
       "</div>" +
+      (function () {
+        var stickyOn = App.getStickyHeader();
+        return (
+          '<div class="option-row" style="margin-top:10px">' +
+          '<div class="option-info">' +
+          '<div class="option-name">Sticky nagłówek</div>' +
+          '<div class="option-desc">Nagłówek z timerami i statystykami pozostaje widoczny podczas przewijania strony.</div>' +
+          "</div>" +
+          '<button id="opt-sticky-header-btn" onclick="App.setStickyHeader(!App.getStickyHeader())" style="padding:4px 14px;font-size:0.78rem;cursor:pointer;border-radius:20px;border:1px solid ' +
+          (stickyOn ? "var(--gold)" : "var(--border)") +
+          ";background:" +
+          (stickyOn ? "rgba(200,160,60,0.12)" : "transparent") +
+          ";color:" +
+          (stickyOn ? "var(--gold)" : "var(--text3)") +
+          ';outline:none;white-space:nowrap;flex-shrink:0">' +
+          (stickyOn ? "Włączony" : "Wyłączony") +
+          "</button>" +
+          "</div>"
+        );
+      })() +
       "</div>" +
       (function () {
         var lines = App.getChatLines();
@@ -4732,16 +4894,22 @@ const App = (function () {
       return;
     }
     var td = App.state.titlesData;
-    var equipped = char.equippedTitle || null;
+    var equipped1 = char.equippedTitle || null;
+    var equipped2 = char.equippedTitle2 || null;
     var unlocked = td.unlocked || [];
     var all = td.all || [];
     var now = Date.now();
-    var cooldownLeft = Math.max(
+    var cd1 = Math.max(
       0,
       Math.ceil(((App.state._titleCooldownExpiry || 0) - now) / 1000),
     );
+    var cd2 = Math.max(
+      0,
+      Math.ceil(((App.state._titleCooldownExpiry2 || 0) - now) / 1000),
+    );
 
     var CATEGORIES = [
+      { label: "☕ Gothiczek.pl", ids: ["wspirajacy"] },
       {
         label: "⛏ Tytuły górnicze",
         ids: ["kopacz", "kret", "szkodnik", "nadzorca_kopalni"],
@@ -4830,24 +4998,41 @@ const App = (function () {
       arcymistrz_zb: "Zbieractwo Poz. 8",
       legendarny_zielarz: "Zbieractwo Poz. 9",
       bog_zielarstwa: "Zbieractwo Poz. 10",
+      wspirajacy: "Nagroda za wsparcie serwera",
     };
 
-    var cooldownHtml =
-      cooldownLeft > 0
-        ? '<div class="titles-cooldown">⏳ Następna zmiana tytułu za <strong>' +
-          cooldownLeft +
-          "</strong> sekund" +
-          (cooldownLeft === 1 ? "ę" : "y") +
-          "</div>"
-        : "";
+    function slotBar(slot, equippedId, cd) {
+      var name = equippedId ? _getTitleNameClient(all, equippedId) : null;
+      var cdHtml =
+        cd > 0
+          ? ' <span style="font-size:0.75rem;color:var(--text3)">⏳ ' +
+            cd +
+            "s</span>"
+          : "";
+      return (
+        '<div class="titles-slot-bar">' +
+        '<span class="titles-slot-label">Slot ' +
+        slot +
+        ":</span> " +
+        (name
+          ? '<span class="titles-equipped-name">' +
+            esc(name) +
+            '</span> <button class="btn btn-secondary titles-remove-btn" onclick="App.doSetTitle(null,' +
+            slot +
+            ')" ' +
+            (cd > 0 ? "disabled" : "") +
+            ">Zdejmij</button>"
+          : '<span style="color:var(--text3)">brak</span>') +
+        cdHtml +
+        "</div>"
+      );
+    }
 
-    var equippedHtml = equipped
-      ? '<div class="titles-equipped-bar">Aktywny tytuł: <span class="titles-equipped-name">' +
-        esc(_getTitleNameClient(all, equipped)) +
-        '</span> <button class="btn btn-secondary titles-remove-btn" onclick="App.doSetTitle(null)" ' +
-        (cooldownLeft > 0 ? "disabled" : "") +
-        ">Zdejmij tytuł</button></div>"
-      : '<div class="titles-equipped-bar">Aktywny tytuł: <span style="color:var(--text3)">brak</span></div>';
+    var equippedHtml =
+      '<div class="titles-equipped-bar">' +
+      slotBar(1, equipped1, cd1) +
+      slotBar(2, equipped2, cd2) +
+      "</div>";
 
     var categoriesHtml = CATEGORIES.map(function (cat) {
       var rows = cat.ids
@@ -4857,27 +5042,45 @@ const App = (function () {
           });
           if (!tDef) return "";
           var isUnlocked = unlocked.indexOf(tid) !== -1;
-          var isEquipped = equipped === tid;
+          var inSlot1 = equipped1 === tid;
+          var inSlot2 = equipped2 === tid;
+          var isEquipped = inSlot1 || inSlot2;
           var rowClass = isEquipped
             ? "titles-row titles-row-equipped"
             : isUnlocked
               ? "titles-row titles-row-unlocked"
               : "titles-row titles-row-locked";
+          var slotBadges = "";
+          if (inSlot1)
+            slotBadges +=
+              '<span class="titles-status titles-status-equipped">✓ Slot 1</span> ';
+          if (inSlot2)
+            slotBadges +=
+              '<span class="titles-status titles-status-equipped">✓ Slot 2</span> ';
           var statusHtml = isEquipped
-            ? '<span class="titles-status titles-status-equipped">✓ Aktywny</span>'
+            ? slotBadges
             : isUnlocked
               ? '<span class="titles-status titles-status-unlocked">Odblokowany</span>'
               : '<span class="titles-status titles-status-locked">🔒 ' +
                 (REQ_LABELS[tid] || "") +
                 "</span>";
-          var btnHtml =
-            isUnlocked && !isEquipped
-              ? '<button class="btn btn-primary titles-select-btn" onclick="App.doSetTitle(\'' +
+          var btns = "";
+          if (isUnlocked) {
+            if (!inSlot1)
+              btns +=
+                '<button class="btn btn-primary titles-select-btn" onclick="App.doSetTitle(\'' +
                 tid +
-                "')\" " +
-                (cooldownLeft > 0 ? "disabled" : "") +
-                ">Wybierz</button>"
-              : "";
+                "',1)\" " +
+                (cd1 > 0 ? "disabled" : "") +
+                ">Wybierz 1</button> ";
+            if (!inSlot2)
+              btns +=
+                '<button class="btn btn-secondary titles-select-btn" onclick="App.doSetTitle(\'' +
+                tid +
+                "',2)\" " +
+                (cd2 > 0 ? "disabled" : "") +
+                ">Wybierz 2</button>";
+          }
           return (
             '<div class="' +
             rowClass +
@@ -4888,7 +5091,7 @@ const App = (function () {
             '<div class="titles-row-req">' +
             statusHtml +
             "</div>" +
-            btnHtml +
+            (btns ? '<div class="titles-row-btns">' + btns + "</div>" : "") +
             "</div>"
           );
         })
@@ -4903,20 +5106,17 @@ const App = (function () {
     }).join("");
 
     container.innerHTML =
-      equippedHtml +
-      cooldownHtml +
-      '<div class="titles-list">' +
-      categoriesHtml +
-      "</div>";
+      equippedHtml + '<div class="titles-list">' + categoriesHtml + "</div>";
 
-    if (cooldownLeft > 0) {
+    var nextCd = Math.min(cd1 > 0 ? cd1 : Infinity, cd2 > 0 ? cd2 : Infinity);
+    if (nextCd !== Infinity) {
       if (App.state._titleCooldownTimer)
         clearTimeout(App.state._titleCooldownTimer);
       App.state._titleCooldownTimer = setTimeout(
         function () {
           if (App.state.currentSection === "titles") App._renderTitlesUI();
         },
-        cooldownLeft * 1000 + 100,
+        nextCd * 1000 + 100,
       );
     }
   };
@@ -4928,10 +5128,10 @@ const App = (function () {
     return t ? t.name : titleId;
   }
 
-  App.doSetTitle = function (titleId) {
+  App.doSetTitle = function (titleId, slot) {
     var socket = App.state.socket;
     if (!socket) return;
-    socket.emit("title_set", { titleId: titleId });
+    socket.emit("title_set", { titleId: titleId, slot: slot || 1 });
   };
 
   App.setRankTab = function (tab) {
@@ -5924,6 +6124,26 @@ const App = (function () {
     if (modal) modal.classList.add("hidden");
   };
 
+  App.showFaq = function () {
+    var modal = document.getElementById("faq-modal");
+    if (modal) modal.classList.remove("hidden");
+  };
+
+  App.closeFaqModal = function () {
+    var modal = document.getElementById("faq-modal");
+    if (modal) modal.classList.add("hidden");
+  };
+
+  App.showSupport = function () {
+    var modal = document.getElementById("support-modal");
+    if (modal) modal.classList.remove("hidden");
+  };
+
+  App.closeSupportModal = function () {
+    var modal = document.getElementById("support-modal");
+    if (modal) modal.classList.add("hidden");
+  };
+
   App.KRONIKA_FILTERS = [
     {
       id: "levelup",
@@ -5986,9 +6206,7 @@ const App = (function () {
       id: "war",
       label: "⚔ Wojny obozowe",
       test: function (m) {
-        return /wypowiedział wojnę|odrzucił wojnę|przyjął wojnę|zakończył wojnę|wygrał wojnę/.test(
-          m,
-        );
+        return /wypowiedział wojnę|zakończył wojnę|wygrał wojnę/.test(m);
       },
     },
   ];
@@ -6221,6 +6439,50 @@ const App = (function () {
       items +
       '<button id="btn-close-offline" class="btn btn-sm btn-secondary" style="margin-top:12px" onclick="App.closeOfflineSummary()">Zamknij</button></div>';
     box.classList.remove("hidden");
+  };
+
+  App.showInfoModal = function (title, msg) {
+    var modal = document.getElementById("confirm-modal");
+    if (!modal) {
+      alert(msg);
+      return;
+    }
+    var titleEl = document.getElementById("confirm-title");
+    var msgEl = document.getElementById("confirm-msg");
+    var okBtn = document.getElementById("confirm-ok");
+    var cancelBtn = document.getElementById("confirm-cancel");
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) {
+      msgEl.style.whiteSpace = "pre-line";
+      msgEl.textContent = msg;
+      var prev = document.getElementById("confirm-extra");
+      if (prev) prev.remove();
+    }
+    if (cancelBtn) cancelBtn.style.display = "none";
+    if (okBtn) {
+      var fresh = okBtn.cloneNode(true);
+      okBtn.parentNode.replaceChild(fresh, okBtn);
+      okBtn = fresh;
+      okBtn.textContent = "OK";
+      okBtn.className = "btn btn-primary btn-sm";
+      okBtn.style.display = "";
+      okBtn.addEventListener("click", function () {
+        modal.classList.add("hidden");
+        var cb = document.getElementById("confirm-cancel");
+        if (cb) {
+          cb.style.display = "";
+        }
+        var ob = document.getElementById("confirm-ok");
+        if (ob) {
+          ob.textContent = "Potwierdź";
+          ob.className = "btn btn-danger btn-sm";
+        }
+        var pm = document.getElementById("confirm-msg");
+        if (pm) pm.style.whiteSpace = "";
+      });
+      okBtn.focus();
+    }
+    modal.classList.remove("hidden");
   };
 
   App.showConfirm = function (title, msg, onOk, onCancel, extraHtml) {
@@ -7364,7 +7626,9 @@ const App = (function () {
             '<div class="brew-queue-label">Kolejka (' +
             bQueue.length +
             "):</div>" +
+            '<div class="brew-queue-list">' +
             queueHtml +
+            "</div>" +
             '<div class="brew-queue-total">Wszystko gotowe za: <span id="alchemy-queue-total">' +
             App.formatDuration(totalQueueMs) +
             "</span></div>" +
@@ -7906,11 +8170,11 @@ const App = (function () {
             "</span>",
         );
       } else if (_mc.state === "idle" && _mc.nextSpawnAt) {
-        var _mcFightRem = _mc.nextSpawnAt + 20 * 60 * 1000 - mNow;
-        if (_mcFightRem > 0) {
+        var _mcSpawnRem = _mc.nextSpawnAt - mNow;
+        if (_mcSpawnRem > 0) {
           chips.push(
             '<span class="activity-timer-chip">🐉 Monstrum: ' +
-              App.formatDuration(_mcFightRem) +
+              App.formatDuration(_mcSpawnRem) +
               "</span>",
           );
         }
@@ -7981,9 +8245,14 @@ const App = (function () {
           "</span>",
       );
     }
-    el.innerHTML = chips.length
+    var stickyOn = document.body.classList.contains("sticky-header");
+    var showInPage = !stickyOn && chips.length > 0;
+    el.style.display = showInPage ? "" : "none";
+    el.innerHTML = showInPage
       ? '<div class="activity-timers-row">' + chips.join("") + "</div>"
       : "";
+    var hdrTimers = document.getElementById("header-timers");
+    if (hdrTimers) hdrTimers.innerHTML = chips.join("");
   };
 
   document.addEventListener("DOMContentLoaded", function () {
@@ -8048,6 +8317,7 @@ const App = (function () {
     var chatEl = document.getElementById("tavern-chat-messages");
     if (chatEl) {
       App.applyChatLines();
+      App.applyStickyHeader();
       chatEl.addEventListener("scroll", function () {
         App.state.tavernChatAutoScroll =
           chatEl.scrollTop + chatEl.clientHeight >= chatEl.scrollHeight - 20;
@@ -8097,6 +8367,7 @@ const App = (function () {
       return;
     }
     var ranks = App.state.tavernRanks || {};
+    var _myMentionName = App.state.character && App.state.character.name;
     chatEl.innerHTML = msgs
       .map(function (m) {
         if (m.type === "system") {
@@ -8135,15 +8406,25 @@ const App = (function () {
         var titleHtml = m.title
           ? '<span class="tav-title">(' + esc(m.title) + ")</span> "
           : "";
+        var levelHtml =
+          m.level != null
+            ? '<span class="tav-level">[' + m.level + "]</span> "
+            : "";
         var cmdStar = App._isCommander(m.userId)
           ? '<span class="tav-commander-star">⭐</span>'
           : "";
+        var mentionClass = App._isMention(m.text, _myMentionName)
+          ? " tav-mention-line"
+          : "";
         return (
-          '<div class="tav-msg-line">' +
+          '<div class="tav-msg-line' +
+          mentionClass +
+          '">' +
           '<span class="tav-time">[' +
           esc(m.time) +
           "]</span> " +
           titleHtml +
+          levelHtml +
           cmdStar +
           '<span class="tav-name"' +
           nameStyle +
@@ -8152,7 +8433,7 @@ const App = (function () {
           "</span>" +
           '<span class="tav-sep">:</span> ' +
           '<span class="tav-text">' +
-          App._parseEmojis(esc(m.text)) +
+          App._parseEmojis(App._parseMentions(esc(m.text), _myMentionName)) +
           "</span>" +
           "</div>"
         );
@@ -8217,7 +8498,7 @@ const App = (function () {
     App.state.tavernMessages = data.messages || [];
     App.state.tavernRanks = data.ranks || {};
     App.state.tavernChatAutoScroll = true;
-    App.renderTavernMessages();
+    if (App.state.currentChatChannel === "general") App.renderTavernMessages();
   };
 
   App.onTavernMessage = function (data) {
@@ -8226,7 +8507,8 @@ const App = (function () {
     if (App.state.tavernMessages.length > 300) {
       App.state.tavernMessages = App.state.tavernMessages.slice(-300);
     }
-    if (App.state.currentChatChannel !== "general") {
+    var _isSystemMsg = data.msg.type === "system";
+    if (App.state.currentChatChannel !== "general" && !_isSystemMsg) {
       App.state.unreadGeneral = true;
       var _btnG = document.getElementById("chat-btn-general");
       if (_btnG) _btnG.classList.add("chat-btn-unread");
@@ -8234,7 +8516,7 @@ const App = (function () {
     }
     var chatEl = document.getElementById("tavern-chat-messages");
     if (!chatEl) {
-      App.renderTavernMessages();
+      if (!_isSystemMsg) App.renderTavernMessages();
       return;
     }
     var wasAtBottom =
@@ -8274,15 +8556,23 @@ const App = (function () {
       var titleHtml = m.title
         ? '<span class="tav-title">(' + esc(m.title) + ")</span> "
         : "";
+      var levelHtml =
+        m.level != null
+          ? '<span class="tav-level">[' + m.level + "]</span> "
+          : "";
       var cmdStar = App._isCommander(m.userId)
         ? '<span class="tav-commander-star">⭐</span>'
         : "";
-      line.className = "tav-msg-line";
+      var _mn = App.state.character && App.state.character.name;
+      line.className =
+        "tav-msg-line" +
+        (App._isMention(m.text, _mn) ? " tav-mention-line" : "");
       line.innerHTML =
         '<span class="tav-time">[' +
         esc(m.time) +
         "]</span> " +
         titleHtml +
+        levelHtml +
         cmdStar +
         '<span class="tav-name"' +
         nameStyle +
@@ -8291,7 +8581,7 @@ const App = (function () {
         "</span>" +
         '<span class="tav-sep">:</span> ' +
         '<span class="tav-text">' +
-        App._parseEmojis(esc(m.text)) +
+        App._parseEmojis(App._parseMentions(esc(m.text), _mn)) +
         "</span>";
     }
     chatEl.appendChild(line);
@@ -8364,6 +8654,21 @@ const App = (function () {
           ':" loading="lazy">'
         );
       },
+    );
+  };
+
+  App._isMention = function (rawText, myName) {
+    if (!myName || !rawText) return false;
+    var safe = myName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("@" + safe + "(?=[^a-zA-Z0-9_-]|$)", "i").test(rawText);
+  };
+
+  App._parseMentions = function (escapedHtml, myName) {
+    if (!myName) return escapedHtml;
+    var safe = myName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return escapedHtml.replace(
+      new RegExp("@(" + safe + ")(?=[^a-zA-Z0-9_-]|$)", "gi"),
+      '<span class="chat-mention">@$1</span>',
     );
   };
 
@@ -8466,16 +8771,24 @@ const App = (function () {
     var titleHtml = m.title
       ? '<span class="tav-title">(' + esc(m.title) + ")</span> "
       : "";
+    var levelHtml =
+      m.level != null
+        ? '<span class="tav-level">[' + m.level + "]</span> "
+        : "";
     var cmdStar =
       !m.isAdmin && App._isCommander(m.userId)
         ? '<span class="tav-commander-star">⭐</span>'
         : "";
+    var _mnr = App.state.character && App.state.character.name;
     return (
-      '<div class="tav-msg-line">' +
+      '<div class="tav-msg-line' +
+      (App._isMention(m.text, _mnr) ? " tav-mention-line" : "") +
+      '">' +
       '<span class="tav-time">[' +
       esc(m.time) +
       "]</span> " +
       titleHtml +
+      levelHtml +
       cmdStar +
       '<span class="tav-name"' +
       nameStyle +
@@ -8484,7 +8797,7 @@ const App = (function () {
       "</span>" +
       '<span class="tav-sep">:</span> ' +
       '<span class="tav-text">' +
-      App._parseEmojis(esc(m.text)) +
+      App._parseEmojis(App._parseMentions(esc(m.text), _mnr)) +
       "</span>" +
       "</div>"
     );
@@ -9434,6 +9747,8 @@ const App = (function () {
       if (data && data.inventory && App.state.character) {
         App.state.character.inventory = data.inventory;
         if (App.state.currentSection === "bag") App.renderBag();
+        else if (App.state.currentSection === "crafting") App.renderCrafting();
+        else if (App.state.currentSection === "alchemy") App.renderAlchemy();
       }
     }
 
@@ -9524,6 +9839,9 @@ const App = (function () {
         if (data.inventory && App.state.character) {
           App.state.character.inventory = data.inventory;
           if (App.state.currentSection === "bag") App.renderBag();
+          else if (App.state.currentSection === "crafting")
+            App.renderCrafting();
+          else if (App.state.currentSection === "alchemy") App.renderAlchemy();
         }
         if (data.mineQuestProgress && App.state.character) {
           App.state.character.mineQuestProgress = data.mineQuestProgress;
@@ -10007,12 +10325,16 @@ const App = (function () {
     feature: "Nowa funkcjonalność",
     bug: "Bug",
     realized: "Zrealizowane",
+    rejected: "Odrzucone",
+    closed: "Zamknięte",
   };
   var FORUM_CAT_COLORS = {
     proposal: "#2a6bb5",
     feature: "#2d8a50",
     bug: "#b52a2a",
     realized: "#7b5ea7",
+    rejected: "#8b4040",
+    closed: "#666",
   };
 
   App.renderForum = async function () {
@@ -10083,7 +10405,7 @@ const App = (function () {
     html += "</div>";
 
     if (!App._forumActiveTab) App._forumActiveTab = "proposal";
-    var TABS = ["proposal", "feature", "bug", "realized"];
+    var TABS = ["proposal", "feature", "bug", "realized", "rejected", "closed"];
     html +=
       '<div style="display:flex;gap:0;border-bottom:1px solid var(--border2);margin-bottom:14px;flex-wrap:wrap">';
     for (var ti = 0; ti < TABS.length; ti++) {
@@ -10095,8 +10417,19 @@ const App = (function () {
       for (var k = 0; k < threads.length; k++) {
         if (tc === "realized") {
           if (threads[k].realized) count++;
+        } else if (tc === "rejected") {
+          if (threads[k].rejected) count++;
+        } else if (tc === "closed") {
+          if (threads[k].closed && !threads[k].realized && !threads[k].rejected)
+            count++;
         } else {
-          if (!threads[k].realized && threads[k].category === tc) count++;
+          if (
+            !threads[k].realized &&
+            !threads[k].rejected &&
+            !threads[k].closed &&
+            threads[k].category === tc
+          )
+            count++;
         }
       }
       html +=
@@ -10122,8 +10455,17 @@ const App = (function () {
       var _tf = threads[fi];
       if (App._forumActiveTab === "realized") {
         if (_tf.realized) filtered.push(_tf);
+      } else if (App._forumActiveTab === "rejected") {
+        if (_tf.rejected) filtered.push(_tf);
+      } else if (App._forumActiveTab === "closed") {
+        if (_tf.closed && !_tf.realized && !_tf.rejected) filtered.push(_tf);
       } else {
-        if (!_tf.realized && _tf.category === App._forumActiveTab)
+        if (
+          !_tf.realized &&
+          !_tf.rejected &&
+          !_tf.closed &&
+          _tf.category === App._forumActiveTab
+        )
           filtered.push(_tf);
       }
     }
@@ -10160,6 +10502,9 @@ const App = (function () {
         if (t.realized)
           html +=
             '<span style="font-size:0.72rem;color:#c9b8f0;background:#7b5ea722;border:1px solid #7b5ea766;padding:2px 6px;border-radius:3px;margin-bottom:6px;display:inline-block;margin-right:4px">✓ Zrealizowane</span>';
+        else if (t.rejected)
+          html +=
+            '<span style="font-size:0.72rem;color:#e09090;background:#8b404022;border:1px solid #8b404066;padding:2px 6px;border-radius:3px;margin-bottom:6px;display:inline-block;margin-right:4px">✗ Odrzucone</span>';
         else if (t.closed)
           html +=
             '<span style="font-size:0.72rem;color:var(--text3);background:var(--panel2);border:1px solid var(--border);padding:2px 6px;border-radius:3px;margin-bottom:6px;display:inline-block">Zamknięty</span>';
@@ -10205,6 +10550,34 @@ const App = (function () {
     var container = document.getElementById("forum-container");
     if (container && App._forumThreadsCache)
       App._renderForumList(container, App._forumThreadsCache);
+  };
+
+  App.forumCloseThread = function (threadId) {
+    App.showConfirm(
+      "Zamknąć temat?",
+      'Temat zostanie przeniesiony do zakładki "Zamknięte". Tej operacji nie można cofnąć — temat nie może zostać ponownie otwarty, a komentowanie zostanie wyłączone.',
+      async function () {
+        var token = localStorage.getItem("mg_token");
+        try {
+          var res = await fetch(
+            "/api/forum/thread/" + encodeURIComponent(threadId) + "/close",
+            {
+              method: "POST",
+              headers: { Authorization: "Bearer " + token },
+            },
+          );
+          var data = await res.json();
+          if (!res.ok) {
+            App.showNotification(data.error || "Błąd", "error");
+            return;
+          }
+          App._forumActiveTab = "closed";
+          App.renderForum();
+        } catch (e) {
+          App.showNotification("Błąd połączenia.", "error");
+        }
+      },
+    );
   };
 
   App.forumOpenThread = async function (threadId) {
@@ -10259,7 +10632,10 @@ const App = (function () {
     if (t.realized)
       html +=
         '<span style="font-size:0.75rem;color:#c9b8f0;background:#7b5ea722;border:1px solid #7b5ea766;padding:2px 8px;border-radius:3px;margin-right:6px">✓ Zrealizowane</span>';
-    if (t.closed && !t.realized)
+    if (t.rejected)
+      html +=
+        '<span style="font-size:0.75rem;color:#e09090;background:#8b404022;border:1px solid #8b404066;padding:2px 8px;border-radius:3px;margin-right:6px">✗ Odrzucone</span>';
+    if (t.closed && !t.realized && !t.rejected)
       html +=
         '<span style="font-size:0.75rem;color:var(--text3);background:var(--panel2);border:1px solid var(--border);padding:2px 8px;border-radius:3px">Zamknięty</span>';
     html += "</div>";
@@ -10333,6 +10709,16 @@ const App = (function () {
 
     html += App._buildForumVoterSection(t.upvoters || [], t.downvoters || []);
 
+    if (canAct && !t.closed && char && char.userId === t.authorId) {
+      html +=
+        '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border2)">';
+      html +=
+        '<button class="btn btn-secondary btn-sm" onclick="App.forumCloseThread(\'' +
+        esc(t.id) +
+        '\')" style="font-size:0.78rem;color:var(--text3)">⛔ Zamknij temat</button>';
+      html += "</div>";
+    }
+
     html += "</div></div>";
 
     html +=
@@ -10380,7 +10766,7 @@ const App = (function () {
             esc(c.id) +
             "','up')\"" +
             cVoteDisabled +
-            ' style="font-size:0.83rem;padding:4px 12px">👍 <span id="forum-cup-' +
+            ' style="font-size:0.83rem;padding:4px 12px;width:auto;margin-top:0">👍 <span id="forum-cup-' +
             esc(c.id) +
             '">' +
             (c.upvotes || 0) +
@@ -10396,7 +10782,7 @@ const App = (function () {
             esc(c.id) +
             "','down')\"" +
             cVoteDisabled +
-            ' style="font-size:0.83rem;padding:4px 12px">👎 <span id="forum-cdown-' +
+            ' style="font-size:0.83rem;padding:4px 12px;width:auto;margin-top:0">👎 <span id="forum-cdown-' +
             esc(c.id) +
             '">' +
             (c.downvotes || 0) +
@@ -11235,7 +11621,7 @@ const App = (function () {
           bRem +
           "</div>" +
           "</div>";
-        App._burglaryCdUntil = data.burglaryUntil;
+        App._burglaryCdUntil = Date.now() + burglaryRemaining;
         App._startBurglaryCdTick();
       } else {
         burglaryHtml +=
@@ -11265,9 +11651,9 @@ const App = (function () {
           rem +
           "</div>" +
           "</div>";
-        App._thievesCdUntil = data.cooldownUntil;
-        if (App.state.character && data.cooldownUntil)
-          App.state.character.robCooldownUntil = data.cooldownUntil;
+        App._thievesCdUntil = Date.now() + cooldown;
+        if (App.state.character)
+          App.state.character.robCooldownUntil = Date.now() + cooldown;
         App._startThievesCdTick();
       } else if (!targets.length) {
         targetsHtml +=
@@ -13387,9 +13773,16 @@ const App = (function () {
     balanced: "Zbalansowany",
   };
   var WAR_STYLE_DESC = {
-    fast: "Szybki pokonuje Obronnego",
-    defensive: "Obronny pokonuje Zbalansowanego",
-    balanced: "Zbalansowany pokonuje Szybkiego",
+    fast: "Szybki vs Obronny: +25% siły dla Szybkiego",
+    defensive: "Obronny vs Zbalansowany: +25% siły dla Obronnego",
+    balanced: "Zbalansowany vs Szybki: +25% siły dla Zbalansowanego",
+  };
+  var WAR_TYPE_LABEL = { ustawka: "Ustawka", napad: "Napad" };
+  var WAR_TYPE_COLOR = { ustawka: "#4ab04a", napad: "#e04a4a" };
+  var CAMP_NAMES_WAR = {
+    swamp: "Obóz na Bagnie",
+    old: "Stary Obóz",
+    new: "Nowy Obóz",
   };
 
   App._fetchAndRenderWarTab = async function () {
@@ -13437,8 +13830,20 @@ const App = (function () {
     var history = (data && data.history) || [];
     var wins = (data && data.wins) || 0;
     var losses = (data && data.losses) || 0;
-    var battleCd = (data && data.battleCooldownUntil) || 0;
-    var declCd = (data && data.declCooldownUntil) || 0;
+    var localCd = (data && data.localCooldownUntil) || 0;
+    var pairCds = (data && data.pairCooldowns) || {};
+
+    if (data && data.serverNow) {
+      var _warTsOff = data.serverNow - Date.now();
+      if (localCd) localCd -= _warTsOff;
+      for (var _pck in pairCds) {
+        if (pairCds[_pck]) pairCds[_pck] -= _warTsOff;
+      }
+      for (var _wi = 0; _wi < wars.length; _wi++) {
+        if (wars[_wi].countdownEndsAt) wars[_wi].countdownEndsAt -= _warTsOff;
+        if (wars[_wi].gatheringEndsAt) wars[_wi].gatheringEndsAt -= _warTsOff;
+      }
+    }
 
     var html = "";
 
@@ -13471,6 +13876,7 @@ const App = (function () {
     if (lbr) {
       html += App._renderBattleReport({
         rounds: lbr.rounds || [],
+        warType: lbr.warType,
         attackerCampName: lbr.attackerCampName,
         defenderCampName: lbr.defenderCampName,
         winnerCampName: lbr.winnerCampName,
@@ -13485,23 +13891,27 @@ const App = (function () {
     }
 
     if (wars.length === 0) {
-      if (battleCd > now) {
-        var cdH = Math.ceil((battleCd - now) / 3600000);
+      if (localCd > now) {
+        var cdH = Math.ceil((localCd - now) / 3600000);
         html +=
-          '<div style="color:#e0b84b;font-size:0.84rem;margin-bottom:10px">⏱ Obóz odpoczywa po ostatniej bitwie. Dostępne za ' +
+          '<div style="color:#e0b84b;font-size:0.84rem;margin-bottom:10px">⏱ Twój obóz może atakować ponownie za ' +
           cdH +
           "h.</div>";
-      } else if (isCommander) {
-        if (declCd > now) {
-          var dH = Math.ceil((declCd - now) / 3600000);
+      }
+      for (var _pck2 in pairCds) {
+        if (pairCds[_pck2] > now) {
+          var _pcH = Math.ceil((pairCds[_pck2] - now) / 3600000);
           html +=
-            '<div style="color:var(--text3);font-size:0.84rem;margin-bottom:10px">Możesz wypowiedzieć wojnę ponownie za ' +
-            dH +
+            '<div style="color:var(--text3);font-size:0.83rem;margin-bottom:6px">⏱ Następna walka z ' +
+            esc(CAMP_NAMES_WAR[_pck2] || _pck2) +
+            " za " +
+            _pcH +
             "h.</div>";
-        } else {
-          html +=
-            '<button class="btn btn-primary btn-sm" onclick="App.warDeclare()" style="font-size:0.84rem;margin-bottom:4px">⚔ Wypowiedz wojnę</button>';
         }
+      }
+      if (isCommander && localCd <= now) {
+        html +=
+          '<button class="btn btn-primary btn-sm" onclick="App.warDeclare()" style="font-size:0.84rem;margin-bottom:4px">⚔ Wypowiedz wojnę</button>';
       }
     }
 
@@ -13511,10 +13921,13 @@ const App = (function () {
 
     container.innerHTML = html;
 
-    var countdownWars = wars.filter(function (w) {
-      return w.status === "countdown" && w.countdownEndsAt;
+    var timedWars = wars.filter(function (w) {
+      return (
+        (w.status === "countdown" && w.countdownEndsAt) ||
+        (w.status === "active" && w.gatheringEndsAt)
+      );
     });
-    if (countdownWars.length > 0) {
+    if (timedWars.length > 0) {
       App.state._warCountdownInterval = setInterval(function () {
         if (App.state.campTab !== "war") {
           clearInterval(App.state._warCountdownInterval);
@@ -13522,13 +13935,23 @@ const App = (function () {
           return;
         }
         var allDone = true;
-        for (var ci = 0; ci < countdownWars.length; ci++) {
-          var cw = countdownWars[ci];
-          var el = document.getElementById("war-countdown-timer-" + cw.id);
-          if (!el) continue;
-          var rem = Math.max(0, cw.countdownEndsAt - Date.now());
-          el.textContent = App._warFmtCountdown(rem);
-          if (rem > 0) allDone = false;
+        for (var ci = 0; ci < timedWars.length; ci++) {
+          var cw = timedWars[ci];
+          if (cw.status === "countdown" && cw.countdownEndsAt) {
+            var el = document.getElementById("war-countdown-timer-" + cw.id);
+            if (el) {
+              var rem = Math.max(0, cw.countdownEndsAt - Date.now());
+              el.textContent = App._warFmtCountdown(rem);
+              if (rem > 0) allDone = false;
+            }
+          } else if (cw.status === "active" && cw.gatheringEndsAt) {
+            var el2 = document.getElementById("war-gathering-timer-" + cw.id);
+            if (el2) {
+              var rem2 = Math.max(0, cw.gatheringEndsAt - Date.now());
+              el2.textContent = App._warFmtCountdown(rem2);
+              if (rem2 > 0) allDone = false;
+            }
+          }
         }
         if (allDone) {
           clearInterval(App.state._warCountdownInterval);
@@ -13546,56 +13969,30 @@ const App = (function () {
       : war.attackerCampName;
     var myPlayers = iAmAttacker ? war.attackerPlayers : war.defenderPlayers;
     var enemyPlayers = iAmAttacker ? war.defenderPlayers : war.attackerPlayers;
+    var minPlayers = war.minPlayers || (war.type === "napad" ? 5 : 25);
+    var WAR_STYLES = ["fast", "defensive", "balanced"];
 
     var html = '<div class="panel-box"><div class="panel-box-body">';
 
-    if (war.status === "pending") {
-      if (iAmAttacker) {
-        html +=
-          "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.92rem;margin-bottom:8px\">⚔ Wypowiedziano wojnę</div>";
-        html +=
-          '<div style="color:var(--text2);font-size:0.86rem;margin-bottom:10px">Oczekujesz na odpowiedź <strong>' +
-          esc(enemySideName) +
-          "</strong>...</div>";
-        if (isCommander) {
-          html +=
-            '<button class="btn btn-secondary btn-sm" onclick="App.warConfirmEnd(\'' +
-            esc(war.id) +
-            '\')" style="font-size:0.82rem;color:#e0b84b">Odwołaj wojnę</button>';
-        }
-      } else {
-        html +=
-          "<div style=\"font-family:'Cinzel',serif;color:#e04a4a;font-size:0.92rem;margin-bottom:8px\">⚔ Wypowiedzenie wojny!</div>";
-        html +=
-          '<div style="color:var(--text2);font-size:0.86rem;margin-bottom:12px"><strong>' +
-          esc(enemySideName) +
-          "</strong> wypowiedział wam wojnę.</div>";
-        if (isCommander) {
-          html += '<div style="display:flex;gap:8px">';
-          html +=
-            '<button class="btn btn-primary btn-sm" onclick="App.warRespond(\'' +
-            esc(war.id) +
-            '\',true)" style="font-size:0.82rem">Przyjmij</button>';
-          html +=
-            '<button class="btn btn-secondary btn-sm" onclick="App.warRespond(\'' +
-            esc(war.id) +
-            '\',false)" style="font-size:0.82rem;color:#e05555">Odrzuć</button>';
-          html += "</div>";
-        } else {
-          html +=
-            '<div style="color:var(--text3);font-size:0.82rem">Czekaj na decyzję dowódcy.</div>';
-        }
-      }
-      html += "</div></div>";
-      return html;
-    }
-
+    var typeLabel = WAR_TYPE_LABEL[war.type] || war.type || "?";
+    var typeColor = WAR_TYPE_COLOR[war.type] || "var(--gold)";
     html +=
-      "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.92rem;margin-bottom:10px\">⚔ " +
+      '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">';
+    html +=
+      "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.92rem\">⚔ " +
       esc(war.attackerCampName) +
       " vs " +
       esc(war.defenderCampName) +
       "</div>";
+    html +=
+      '<span style="font-size:0.74rem;font-weight:700;color:' +
+      typeColor +
+      ";background:rgba(0,0,0,0.25);border:1px solid " +
+      typeColor +
+      ';border-radius:3px;padding:1px 7px">' +
+      esc(typeLabel) +
+      "</span>";
+    html += "</div>";
 
     if (war.status === "countdown" && war.countdownEndsAt) {
       var rem = Math.max(0, war.countdownEndsAt - now);
@@ -13611,17 +14008,38 @@ const App = (function () {
         "</div>";
       html += "</div>";
     } else if (war.status === "active") {
-      html +=
-        '<div style="color:#4ab04a;font-size:0.84rem;margin-bottom:10px">Rekrutacja trwa. Minimalna liczba uczestników: 25 po każdej stronie.</div>';
+      if (war.gatheringEndsAt) {
+        var gathRem = Math.max(0, war.gatheringEndsAt - now);
+        html +=
+          '<div style="background:rgba(224,184,75,0.08);border:1px solid rgba(224,184,75,0.3);border-radius:4px;padding:10px 14px;margin-bottom:12px;text-align:center">';
+        html +=
+          '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:2px">Koniec rekrutacji za:</div>';
+        html +=
+          '<div id="war-gathering-timer-' +
+          esc(war.id) +
+          '" style="font-size:1.3rem;color:#e0b84b;font-family:\'Cinzel\',serif;font-weight:600">' +
+          App._warFmtCountdown(gathRem) +
+          "</div>";
+        html += "</div>";
+      }
+      if (war.type === "napad") {
+        html +=
+          '<div style="color:#e0b84b;font-size:0.84rem;margin-bottom:10px">Napad — atakujący zbierają siły. Min. 5 potwierdzonych, by bitwa się rozpoczęła.</div>';
+      } else {
+        html +=
+          '<div style="color:var(--text2);font-size:0.83rem;margin-bottom:10px">';
+        html +=
+          "Gdy obie strony potwierdzą po <strong>25 wojowników</strong> — startuje Ustawka.<br>";
+        html +=
+          "Jeśli czas minie i tylko atakujący mają <strong>min. 5</strong> — odpala się Napad (obrońcy nie walczą).<br>";
+        html += "Jeśli atakujący mają mniej niż 5 — wojna wygasa bez bitwy.";
+        html += "</div>";
+      }
     }
 
     var aPct = Math.min(
       100,
-      Math.round((war.attackerConfirmedCount / 25) * 100),
-    );
-    var dPct = Math.min(
-      100,
-      Math.round((war.defenderConfirmedCount / 25) * 100),
+      Math.round((war.attackerConfirmedCount / minPlayers) * 100),
     );
 
     html += '<div style="margin-bottom:12px">';
@@ -13639,58 +14057,69 @@ const App = (function () {
       ";height:6px;border-radius:3px;width:" +
       aPct +
       '%"></div></div>';
-    html +=
-      '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:4px">' +
-      esc(war.defenderCampName) +
-      ': <span style="color:var(--text)">' +
-      war.defenderPlayers.length +
-      " dołączyło, " +
-      war.defenderConfirmedCount +
-      " potwierdziło</span></div>";
-    html +=
-      '<div style="background:var(--panel2);border-radius:3px;height:6px"><div style="background:' +
-      (dPct >= 100 ? "#4ab04a" : "var(--gold)") +
-      ";height:6px;border-radius:3px;width:" +
-      dPct +
-      '%"></div></div>';
+    if (war.type !== "napad") {
+      var dPct = Math.min(
+        100,
+        Math.round((war.defenderConfirmedCount / minPlayers) * 100),
+      );
+      html +=
+        '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:4px">' +
+        esc(war.defenderCampName) +
+        ': <span style="color:var(--text)">' +
+        war.defenderPlayers.length +
+        " dołączyło, " +
+        war.defenderConfirmedCount +
+        " potwierdziło</span></div>";
+      html +=
+        '<div style="background:var(--panel2);border-radius:3px;height:6px"><div style="background:' +
+        (dPct >= 100 ? "#4ab04a" : "var(--gold)") +
+        ";height:6px;border-radius:3px;width:" +
+        dPct +
+        '%"></div></div>';
+    }
     html += "</div>";
 
-    if (!war.iAmJoined) {
-      html +=
-        '<button class="btn btn-primary btn-sm" onclick="App.warJoin(\'' +
-        esc(war.id) +
-        '\')" style="font-size:0.83rem;margin-bottom:12px">Dołącz do walki</button>';
-    } else if (!war.myConfirmed || !war.myStyle) {
-      var stylePrompt =
-        war.myConfirmed && !war.myStyle
-          ? "Styl nie został zapisany — wybierz ponownie:"
-          : "Dołączyłeś. Wybierz styl walki:";
-      html +=
-        '<div style="color:var(--text2);font-size:0.84rem;margin-bottom:8px">' +
-        stylePrompt +
-        "</div>";
-      html +=
-        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">';
-      var WAR_STYLES = ["fast", "defensive", "balanced"];
-      for (var si = 0; si < WAR_STYLES.length; si++) {
-        var sKey = WAR_STYLES[si];
+    var canJoin = iAmAttacker || war.type !== "napad";
+    if (canJoin) {
+      if (!war.iAmJoined) {
         html +=
-          '<button class="btn btn-secondary btn-sm" onclick="App.warSetStyle(\'' +
+          '<button class="btn btn-primary btn-sm" onclick="App.warJoin(\'' +
           esc(war.id) +
-          "','" +
-          sKey +
-          '\')" style="font-size:0.82rem;padding:5px 12px" title="' +
-          esc(WAR_STYLE_DESC[sKey]) +
-          '">' +
-          esc(WAR_STYLE_NAMES[sKey]) +
-          "</button>";
+          '\')" style="font-size:0.83rem;margin-bottom:12px">Dołącz do walki</button>';
+      } else if (!war.myConfirmed || !war.myStyle) {
+        var stylePrompt2 =
+          war.myConfirmed && !war.myStyle
+            ? "Styl nie został zapisany — wybierz ponownie:"
+            : "Dołączyłeś. Wybierz styl walki:";
+        html +=
+          '<div style="color:var(--text2);font-size:0.84rem;margin-bottom:8px">' +
+          stylePrompt2 +
+          "</div>";
+        html +=
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">';
+        for (var si = 0; si < WAR_STYLES.length; si++) {
+          var sKey = WAR_STYLES[si];
+          html +=
+            '<button class="btn btn-secondary btn-sm" onclick="App.warSetStyle(\'' +
+            esc(war.id) +
+            "','" +
+            sKey +
+            '\')" style="font-size:0.82rem;padding:5px 12px" title="' +
+            esc(WAR_STYLE_DESC[sKey]) +
+            '">' +
+            esc(WAR_STYLE_NAMES[sKey]) +
+            "</button>";
+        }
+        html += "</div>";
+      } else {
+        html +=
+          '<div style="color:#4ab04a;font-size:0.84rem;margin-bottom:12px">✓ Potwierdzono. Twój styl: <strong>' +
+          esc(WAR_STYLE_NAMES[war.myStyle] || war.myStyle) +
+          "</strong></div>";
       }
-      html += "</div>";
     } else {
       html +=
-        '<div style="color:#4ab04a;font-size:0.84rem;margin-bottom:12px">✓ Potwierdzono. Twój styl: <strong>' +
-        esc(WAR_STYLE_NAMES[war.myStyle] || war.myStyle) +
-        "</strong></div>";
+        '<div style="color:var(--text3);font-size:0.83rem;margin-bottom:12px">Napad wroga — twój obóz nie uczestniczy w tej walce.</div>';
     }
 
     if (myPlayers.length > 0) {
@@ -13721,7 +14150,7 @@ const App = (function () {
       html += "</div></div>";
     }
 
-    if (enemyPlayers.length > 0) {
+    if (enemyPlayers.length > 0 && war.type !== "napad") {
       html += '<div style="margin-bottom:10px">';
       html +=
         '<div style="font-size:0.82rem;color:var(--text3);margin-bottom:4px">Wrogowie (' +
@@ -13763,8 +14192,11 @@ const App = (function () {
   App._warFmtCountdown = function (ms) {
     if (ms <= 0) return "00:00";
     var totalSecs = Math.ceil(ms / 1000);
-    var m = Math.floor(totalSecs / 60);
+    var h = Math.floor(totalSecs / 3600);
+    var m = Math.floor((totalSecs % 3600) / 60);
     var s = totalSecs % 60;
+    if (h > 0)
+      return h + ":" + (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
     return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
   };
 
@@ -13797,6 +14229,7 @@ const App = (function () {
 
     var aRoundWins = 0,
       dRoundWins = 0,
+      styleBonusCount = 0,
       strOverrides = 0;
     var aStrSum = 0,
       aStrN = 0,
@@ -13808,6 +14241,7 @@ const App = (function () {
       var r = rounds[ri];
       if (r.winner === "attacker") aRoundWins++;
       else dRoundWins++;
+      if (r.styleBonus) styleBonusCount++;
       if (r.strengthOverride) strOverrides++;
       if (r.attackerStrength != null) {
         aStrSum += r.attackerStrength;
@@ -13912,15 +14346,30 @@ const App = (function () {
 
     html += "</div>";
 
-    if (strOverrides > 0) {
+    if (styleBonusCount > 0) {
       var ovTxt =
+        styleBonusCount === 1
+          ? "starcie rozstrzygnięto"
+          : "starć rozstrzygnięto";
+      html +=
+        '<div style="padding:5px 14px;background:rgba(224,184,75,0.07);border-bottom:1px solid var(--border2);font-size:0.74rem;color:#c8a83c">⚔ ' +
+        styleBonusCount +
+        " " +
+        ovTxt +
+        " z bonusem stylu (+25% siły)</div>";
+    } else if (strOverrides > 0) {
+      var ovTxt2 =
         strOverrides === 1 ? "starcie rozstrzygnięto" : "starć rozstrzygnięto";
       html +=
         '<div style="padding:5px 14px;background:rgba(224,184,75,0.07);border-bottom:1px solid var(--border2);font-size:0.74rem;color:#c8a83c">⚡ ' +
         strOverrides +
         " " +
-        ovTxt +
-        " zasadą 300 siły — przewaga siły ignoruje styl walki</div>";
+        ovTxt2 +
+        " zasadą 300 siły</div>";
+    }
+    if (opts.warType === "napad") {
+      html +=
+        '<div style="padding:5px 14px;background:rgba(224,74,74,0.07);border-bottom:1px solid var(--border2);font-size:0.74rem;color:#e04a4a">⚔ Napad — atakujący wygrał bez obrony przeciwnika</div>';
     }
 
     if (rounds.length === 0) {
@@ -13980,8 +14429,17 @@ const App = (function () {
           WAR_STYLE_NAMES[rnd.attackerStyle] || rnd.attackerStyle || "?";
         var dStyleStr =
           WAR_STYLE_NAMES[rnd.defenderStyle] || rnd.defenderStyle || "?";
-        var reason = rnd.strengthOverride ? "⚡ siła" : "⚔ styl";
-        var reasonCol = rnd.strengthOverride ? "#c8a83c" : "var(--text3)";
+        var reason, reasonCol;
+        if (rnd.styleBonus) {
+          reason = "⚔ bonus";
+          reasonCol = "#c8a83c";
+        } else if (rnd.strengthOverride) {
+          reason = "⚡ siła";
+          reasonCol = "#c8a83c";
+        } else {
+          reason = "siła";
+          reasonCol = "var(--text3)";
+        }
         var rowBg = ri2 % 2 === 0 ? "transparent" : "rgba(255,255,255,0.025)";
 
         html +=
@@ -14000,13 +14458,10 @@ const App = (function () {
           '">' +
           esc(rnd.attackerName) +
           "</td>";
+        var aBonus = rnd.styleBonus || rnd.strengthOverride;
         html +=
           '<td style="padding:3px 5px;text-align:center;color:' +
-          (aWon && rnd.strengthOverride
-            ? "#e0b84b"
-            : aWon
-              ? "#70c270"
-              : "var(--text3)") +
+          (aWon && aBonus ? "#e0b84b" : aWon ? "#70c270" : "var(--text3)") +
           '">' +
           (rnd.attackerStrength != null ? rnd.attackerStrength : "?") +
           "</td>";
@@ -14024,11 +14479,7 @@ const App = (function () {
           "</td>";
         html +=
           '<td style="padding:3px 5px;text-align:center;color:' +
-          (!aWon && rnd.strengthOverride
-            ? "#e0b84b"
-            : !aWon
-              ? "#70c270"
-              : "var(--text3)") +
+          (!aWon && aBonus ? "#e0b84b" : !aWon ? "#70c270" : "var(--text3)") +
           '">' +
           (rnd.defenderStrength != null ? rnd.defenderStrength : "?") +
           "</td>";
@@ -14084,6 +14535,9 @@ const App = (function () {
       var dateStr = h.endedAt
         ? new Date(h.endedAt).toLocaleDateString("pl-PL")
         : "?";
+      var typeStr = h.type
+        ? " [" + (WAR_TYPE_LABEL[h.type] || h.type) + "]"
+        : "";
       html +=
         '<details style="margin-bottom:6px;border:1px solid var(--border2);border-radius:4px">';
       html +=
@@ -14093,7 +14547,9 @@ const App = (function () {
         esc(h.attackerCampName) +
         " vs " +
         esc(h.defenderCampName) +
-        "</span>";
+        '<span style="color:var(--text3)">' +
+        esc(typeStr) +
+        "</span></span>";
       html +=
         '<span style="font-size:0.78rem;color:var(--text3);white-space:nowrap">' +
         esc(dateStr) +
@@ -14110,6 +14566,7 @@ const App = (function () {
       if (h.endReason === "battle") {
         html += App._renderBattleReport({
           rounds: h.rounds || [],
+          warType: h.type,
           attackerCampName: h.attackerCampName,
           defenderCampName: h.defenderCampName,
           winnerCampName: h.winnerCampName,
@@ -14154,7 +14611,7 @@ const App = (function () {
     selectHtml += "</select></div>";
     var ok = await App.showConfirmAsync(
       "Wypowiedzieć wojnę?",
-      "Wybierz obóz, któremu chcesz wypowiedzieć wojnę:",
+      "Obie strony od razu mogą zbierać uczestników. Mają 4 godziny. Jeśli obie strony zgromadzą 25+ graczy — Ustawka. Jeśli tylko twoja strona zbierze 5+ — wygrywasz Napadem.",
       selectHtml,
     );
     if (!ok) return;
@@ -14177,42 +14634,6 @@ const App = (function () {
         return;
       }
       App.showNotification("Wypowiedziano wojnę!", "success");
-      App._fetchAndRenderWarTab();
-    } catch (e) {
-      App.showNotification("Błąd połączenia.", "error");
-    }
-  };
-
-  App.warRespond = async function (warId, accept) {
-    var msg = accept
-      ? "Przyjąć wypowiedzenie wojny?"
-      : "Odrzucić wypowiedzenie wojny?";
-    var ok = await App.showConfirmAsync(
-      msg,
-      accept
-        ? "Twój obóz stanie do walki. Rozpocznie się rekrutacja uczestników."
-        : "Wypowiedzenie zostanie odrzucone.",
-    );
-    if (!ok) return;
-    var token = localStorage.getItem("mg_token");
-    try {
-      var res = await fetch("/api/war/respond", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + token,
-        },
-        body: JSON.stringify({ warId: warId, accept: accept }),
-      });
-      var data = await res.json();
-      if (!res.ok) {
-        App.showNotification(data.error || "Błąd", "error");
-        return;
-      }
-      App.showNotification(
-        accept ? "Przyjęto wojnę!" : "Odrzucono.",
-        accept ? "success" : "default",
-      );
       App._fetchAndRenderWarTab();
     } catch (e) {
       App.showNotification("Błąd połączenia.", "error");
@@ -14279,7 +14700,7 @@ const App = (function () {
   App.warConfirmEnd = async function (warId) {
     var ok = await App.showConfirmAsync(
       "Zakończyć wojnę?",
-      "Twój obóz i przeciwnik nie będą mogli wypowiedzieć nowej wojny przez 24 godziny.",
+      "Twój obóz nie będzie mógł atakować przez 2 godziny.",
     );
     if (!ok) return;
     var token = localStorage.getItem("mg_token");
@@ -14305,6 +14726,7 @@ const App = (function () {
   };
 
   App._cinemaJoined = false;
+  App._cinemaRendered = false;
   App._cinemaPlayer = null;
   App._cinemaState = null;
   App._cinemaSyncInterval = null;
@@ -14317,6 +14739,7 @@ const App = (function () {
       App._cinemaJoined &&
       App.state.currentSection === "cinema"
     ) {
+      if (App.state.socket) App.state.socket.emit("cinema:tab_active");
       App._cinemaSyncOnResume();
     }
   });
@@ -14345,6 +14768,7 @@ const App = (function () {
   App.renderCinema = function () {
     var container = document.getElementById("section-cinema");
     if (!container) return;
+    App._cinemaRendered = true;
     if (App._cinemaPlayer) {
       try {
         App._cinemaPlayer.destroy();
@@ -14355,7 +14779,10 @@ const App = (function () {
     }
     container.innerHTML =
       '<div class="panel-box"><div class="panel-box-body">' +
-      '<div class="section-title" style="margin-bottom:16px">🎬 Kino</div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">' +
+      '<div class="section-title" style="margin-bottom:0">🎬 Kino</div>' +
+      '<button class="btn btn-secondary btn-sm" onclick="App.cinemaHardLeave()" style="font-size:0.78rem;color:var(--text3)">✕ Opuść kino</button>' +
+      "</div>" +
       '<div style="max-width:800px;margin:0 auto">' +
       '<div style="position:relative;padding-bottom:56.25%;background:#0a0806;border-radius:4px;overflow:hidden;border:1px solid var(--border)">' +
       '<div id="yt-player" style="position:absolute;top:0;left:0;width:100%;height:100%"></div>' +
@@ -14514,12 +14941,16 @@ const App = (function () {
   App.cinemaJoin = function () {
     if (App._cinemaJoined) return;
     App._cinemaJoined = true;
-    if (App.state.socket) App.state.socket.emit("cinema:join");
+    if (App.state.socket) {
+      App.state.socket.emit("cinema:join");
+      App.state.socket.emit("cinema:tab_active");
+    }
   };
 
   App.cinemaLeave = function () {
     if (!App._cinemaJoined) return;
     App._cinemaJoined = false;
+    App._cinemaRendered = false;
     if (App.state.socket) App.state.socket.emit("cinema:leave");
     if (App._cinemaSyncInterval) {
       clearInterval(App._cinemaSyncInterval);
@@ -14532,9 +14963,32 @@ const App = (function () {
     clearTimeout(App._cinemaTapTimeout);
     if (App._cinemaPlayer) {
       try {
-        App._cinemaPlayer.stopVideo();
+        App._cinemaPlayer.destroy();
       } catch (e) {}
+      App._cinemaPlayer = null;
+      App._cinemaCurrentVideoId = null;
     }
+  };
+
+  App.cinemaHardLeave = function () {
+    App.cinemaLeave();
+    App._renderCinemaLobby();
+  };
+
+  App._renderCinemaLobby = function () {
+    var container = document.getElementById("section-cinema");
+    if (!container) return;
+    container.innerHTML =
+      '<div class="panel-box"><div class="panel-box-body" style="text-align:center;padding:40px 20px">' +
+      '<div style="font-size:2.5rem;margin-bottom:14px">🎬</div>' +
+      '<div style="color:var(--text2);font-size:0.95rem;margin-bottom:20px">Opuściłeś kino.</div>' +
+      '<button class="btn btn-primary" onclick="App._cinemaRejoin()" style="width:auto">Wróć do kina</button>' +
+      "</div></div>";
+  };
+
+  App._cinemaRejoin = function () {
+    App.cinemaJoin();
+    App.renderCinema();
   };
 
   App._cinemaInitPlayer = function (videoId, startSeconds) {
