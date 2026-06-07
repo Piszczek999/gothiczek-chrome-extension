@@ -94,7 +94,7 @@ Ext.timers = {
 
   async renderFarmTimer() {
     const farmPlots = App.state.farmPlots;
-    if (App.state.farmOwned === false) return;
+    if (!App.state.farmOwned) return;
 
     if (
       !farmPlots ||

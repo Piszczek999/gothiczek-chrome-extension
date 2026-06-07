@@ -26,15 +26,16 @@
   "content_scripts": [
     {
       "matches": ["*://*.gothiczek.pl/*"],
-      "css": ["scripts/my_styles.css"],
+      "css": ["styles/my_styles.css"],
       "js": [
         "scripts/ext.js",
         "scripts/helper.js",
-        "scripts/hunt.js",
-        "scripts/bag.js",
-        "scripts/totalGold.js",
-        "scripts/timers.js",
-        "scripts/automation.js",
+        "scripts/systems/hunt.js",
+        "scripts/systems/bag.js",
+        "scripts/systems/totalGold.js",
+        "scripts/systems/timers.js",
+        "scripts/systems/automation.js",
+        "scripts/systems/shop.js",
         "scripts/hooks.js"
       ],
       "run_at": "document_end",

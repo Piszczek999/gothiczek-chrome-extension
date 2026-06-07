@@ -67,6 +67,7 @@ const App = (function () {
     warData: null,
     _warCountdownInterval: null,
     lastBattleResult: null,
+    _warJoinAlertShown: new Set(),
   };
 
   App.POTION_RECIPES = {
@@ -493,6 +494,8 @@ const App = (function () {
           if (App.state.currentSection === "bag") App.renderBag();
           if (App.state.currentSection === "shop") App.renderShop();
           if (App.state.currentSection === "hunt") App.renderMonsters();
+          if (App.state.currentSection === "red-lantern")
+            App.renderRedLantern();
         }
       }
     } catch (e) {}
@@ -1085,6 +1088,14 @@ const App = (function () {
           if (App.state.currentSection === "hunt") App.renderMonsters();
         }
       }
+      var rlbT = char.activeEffects && char.activeEffects.redLanternBuff;
+      if (rlbT && rlbT.expiresAt > Date.now()) {
+        var rlCd = document.getElementById("rl-buff-countdown");
+        if (rlCd)
+          rlCd.textContent = App.formatDuration(
+            Math.max(0, rlbT.expiresAt - Date.now()),
+          );
+      }
       App._updateActivityTimers();
     }, 1000);
   };
@@ -1228,6 +1239,8 @@ const App = (function () {
           App.state.campTab === "war"
         ) {
           App._fetchAndRenderWarTab();
+        } else if (App.state.myCampId) {
+          App._fetchWarStateForAlert();
         }
       });
       App.state.socket.on("war_declaration", function (data) {
@@ -1236,7 +1249,14 @@ const App = (function () {
             " wypowiedział wam wojnę! Zbierzcie siły!",
           "error",
         );
-        App._fetchAndRenderWarTab();
+        if (
+          App.state.currentSection === "camp" &&
+          App.state.campTab === "war"
+        ) {
+          App._fetchAndRenderWarTab();
+        } else if (App.state.myCampId) {
+          App._fetchWarStateForAlert();
+        }
       });
       App.state.socket.on("war_reward", function (data) {
         App.state.lastBattleResult = data;
@@ -2067,6 +2087,7 @@ const App = (function () {
       "shop",
       "hazard",
       "prayer",
+      "red-lantern",
       "daily",
       "farm",
       "foraging",
@@ -2145,6 +2166,7 @@ const App = (function () {
     if (name === "thieves") App.renderThievesGuild();
     if (name === "hazard") App.renderHazard();
     if (name === "prayer") App.renderPrayer();
+    if (name === "red-lantern") App.renderRedLantern();
     if (name === "camp") {
       App.renderCamp();
       App.state.campMonsterBlink = false;
@@ -4211,6 +4233,10 @@ const App = (function () {
     if (ipr && typeof ipr.remainingMs === "number") {
       ipr.expiresAt = Date.now() + ipr.remainingMs;
     }
+    var rlb = char.activeEffects && char.activeEffects.redLanternBuff;
+    if (rlb && typeof rlb.remainingMs === "number") {
+      rlb.expiresAt = Date.now() + rlb.remainingMs;
+    }
     var as = char.arenaState;
     if (as && as.serverNow) {
       var _arenaOff = as.serverNow - Date.now();
@@ -5686,7 +5712,7 @@ const App = (function () {
       ? '<div class="arena-opponent-card">' +
         '<div class="arena-opp-num">Przeciwnik #' +
         (as.currentOpponent + 1) +
-        " z 100</div>" +
+        " z 200</div>" +
         '<div class="arena-opp-name">' +
         esc(opp.name) +
         "</div>" +
@@ -5783,6 +5809,8 @@ const App = (function () {
       brylka_zlota: "Bryłka złota",
       brylka_siarki: "Bryłka siarki",
       brylka_wegla: "Bryłka węgla",
+      brylka_zelaza: "Bryłka żelaza",
+      brylka_czarnej_rudy: "Bryłka czarnej rudy",
     };
     var poolItemsHtml = pool.items
       .map(function (it) {
@@ -5928,6 +5956,8 @@ const App = (function () {
       brylka_zlota: "Bryłka złota",
       brylka_siarki: "Bryłka siarki",
       brylka_wegla: "Bryłka węgla",
+      brylka_zelaza: "Bryłka żelaza",
+      brylka_czarnej_rudy: "Bryłka czarnej rudy",
     };
     var pool = data.finalPool || { gold: 0, items: [] };
     var poolItemsHtml = (pool.items || [])
@@ -6181,7 +6211,7 @@ const App = (function () {
       id: "arena",
       label: "🏟 Arena",
       test: function (m) {
-        return /Arenę Khorinis|Arenie Khorinis|pokonał wszystkich 100/.test(m);
+        return /Arenę Khorinis|Arenie Khorinis|pokonał wszystkich \d+/.test(m);
       },
     },
     {
@@ -7269,6 +7299,14 @@ const App = (function () {
       App.showNotification("Efekt Wywaru Pogromcy wygasł.", "default");
       if (App.state.currentSection === "alchemy") App.renderAlchemy();
     }
+    if (data.effectType === "redLanternBuff" && char.activeEffects) {
+      delete char.activeEffects.redLanternBuff;
+      App.showNotification(
+        "Błogosławieństwo Czerwonej Latarni wygasło.",
+        "default",
+      );
+      if (App.state.currentSection === "red-lantern") App.renderRedLantern();
+    }
   };
 
   App.setCraftTab = function (tab) {
@@ -7673,7 +7711,9 @@ const App = (function () {
         "</span>" +
         "</div>";
     }
-    var queueFull = isBrewing && (char.activity.brewQueue || []).length >= 10;
+    var _maxBrewQueue = char.skills && char.skills.alchemik ? 100 : 10;
+    var queueFull =
+      isBrewing && (char.activity.brewQueue || []).length >= _maxBrewQueue;
     var canAct = hasIngredients && !queueFull;
     var effectHint = "";
     if (recipe.effectType === "hunterPotion")
@@ -7704,7 +7744,7 @@ const App = (function () {
         ". Działa również po dołączeniu do grupy.";
     var btnLabel = isBrewing
       ? queueFull
-        ? "Kolejka pełna"
+        ? "Kolejka pełna (max " + _maxBrewQueue + ")"
         : "Dodaj do kolejki"
       : "Uwarz";
     var _alcInvCount = (char.inventory || []).reduce(function (s, i) {
@@ -8072,52 +8112,67 @@ const App = (function () {
     var mNow = App._monstrumNow ? App._monstrumNow() : now;
     var chips = [];
     var ae = char.activeEffects || {};
+    var _READY_STYLE =
+      "cursor:pointer;color:#4ab04a;border-color:#4ab04a;animation:ticket-blink 1s ease-in-out infinite";
     if (ae.hunterPotion && ae.hunterPotion.expiresAt > now) {
       chips.push(
-        '<span class="activity-timer-chip">⚗ Łowca: ' +
+        '<button class="activity-timer-chip" onclick="App.showSection(\'alchemy\')" style="cursor:pointer">⚗ Łowca: ' +
           App.formatDuration(ae.hunterPotion.expiresAt - now) +
-          "</span>",
+          "</button>",
       );
     }
     if (ae.minerPotion && ae.minerPotion.expiresAt > now) {
       chips.push(
-        '<span class="activity-timer-chip">⚗ Kopacz: ' +
+        '<button class="activity-timer-chip" onclick="App.showSection(\'alchemy\')" style="cursor:pointer">⚗ Kopacz: ' +
           App.formatDuration(ae.minerPotion.expiresAt - now) +
-          "</span>",
+          "</button>",
       );
     }
     if (ae.foragingPotion && ae.foragingPotion.expiresAt > now) {
       chips.push(
-        '<span class="activity-timer-chip">🍃 Zielarz: ' +
+        '<button class="activity-timer-chip" onclick="App.showSection(\'alchemy\')" style="cursor:pointer">🍃 Zielarz: ' +
           App.formatDuration(ae.foragingPotion.expiresAt - now) +
-          "</span>",
+          "</button>",
       );
     }
     if (ae.innosPrayer && ae.innosPrayer.expiresAt > now) {
       chips.push(
-        '<span class="activity-timer-chip">✝ Innos: ' +
+        '<button class="activity-timer-chip" onclick="App.showSection(\'prayer\')" style="cursor:pointer">✝ Innos: ' +
           App.formatDuration(ae.innosPrayer.expiresAt - now) +
-          "</span>",
+          "</button>",
       );
     }
     if (ae.beliarPrayer && ae.beliarPrayer.expiresAt > now) {
       chips.push(
-        '<span class="activity-timer-chip">☠ Beliar: ' +
+        '<button class="activity-timer-chip" onclick="App.showSection(\'prayer\')" style="cursor:pointer">☠ Beliar: ' +
           App.formatDuration(ae.beliarPrayer.expiresAt - now) +
-          "</span>",
+          "</button>",
+      );
+    }
+    if (ae.redLanternBuff && ae.redLanternBuff.expiresAt > now) {
+      chips.push(
+        '<button class="activity-timer-chip" onclick="App.showSection(\'red-lantern\')" style="cursor:pointer">🏮 Latarnia: ' +
+          App.formatDuration(ae.redLanternBuff.expiresAt - now) +
+          "</button>",
       );
     }
     var arena = char.arenaState;
     if (arena) {
       if (arena.active) {
         chips.push(
-          '<span class="activity-timer-chip">🏟 Arena: aktywna</span>',
+          '<button class="activity-timer-chip" onclick="App.showSection(\'arena\')" style="cursor:pointer">🏟 Arena: aktywna</button>',
         );
       } else if (arena.cooldownUntil && arena.cooldownUntil > now) {
         chips.push(
-          '<span class="activity-timer-chip">🏟 Arena: ' +
+          '<button class="activity-timer-chip" onclick="App.showSection(\'arena\')" style="cursor:pointer">🏟 Arena: ' +
             App.formatDuration(arena.cooldownUntil - now) +
-            "</span>",
+            "</button>",
+        );
+      } else {
+        chips.push(
+          '<button class="activity-timer-chip" onclick="App.showSection(\'arena\')" style="' +
+            _READY_STYLE +
+            '">🏟 Arena: Gotowe!</button>',
         );
       }
     }
@@ -8125,18 +8180,18 @@ const App = (function () {
     if (act.type === "brewing" && act.brewEndTime && act.brewEndTime > now) {
       var _bRec = App.POTION_RECIPES[act.potionId];
       chips.push(
-        '<span class="activity-timer-chip">⚗ ' +
+        '<button class="activity-timer-chip" onclick="App.showSection(\'alchemy\')" style="cursor:pointer">⚗ ' +
           (_bRec ? _bRec.name : "Warzenie") +
           ": " +
           App.formatDuration(act.brewEndTime - now) +
-          "</span>",
+          "</button>",
       );
     }
     if (act.type === "guard" && act.guardEndTime && act.guardEndTime > now) {
       chips.push(
-        '<span class="activity-timer-chip">⚔ Warta: ' +
+        '<button class="activity-timer-chip" onclick="App.showSection(\'guard\')" style="cursor:pointer">⚔ Warta: ' +
           App.formatDuration(act.guardEndTime - now) +
-          "</span>",
+          "</button>",
       );
     }
     if (act.type === "foraging" && App.state.foragingLocalCycleStart) {
@@ -8150,9 +8205,9 @@ const App = (function () {
       );
       if (_fRem > 0)
         chips.push(
-          '<span class="activity-timer-chip">🍃 Zbieractwo: ' +
+          '<button class="activity-timer-chip" onclick="App.showSection(\'foraging\')" style="cursor:pointer">🍃 Zbieractwo: ' +
             App.formatDuration(_fRem) +
-            "</span>",
+            "</button>",
         );
     }
     var _myCampId = App.state.myCampId;
@@ -8165,19 +8220,26 @@ const App = (function () {
       if (_mc.state === "joining") {
         var _mcFightMs = Math.max(0, _mc.joinWindowEndsAt - mNow);
         chips.push(
-          '<span class="activity-timer-chip" style="color:#e8c85a">🐉 Monstrum: ' +
+          '<button class="activity-timer-chip" onclick="App.showSection(\'camp\');App.setCampTab(\'monstrum\')" style="cursor:pointer;color:#e8c85a">🐉 Monstrum: ' +
             (_mcFightMs > 0 ? App.formatDuration(_mcFightMs) : "walka trwa") +
-            "</span>",
+            "</button>",
         );
-      } else if (_mc.state === "idle" && _mc.nextSpawnAt) {
-        var _mcSpawnRem = _mc.nextSpawnAt - mNow;
-        if (_mcSpawnRem > 0) {
-          chips.push(
-            '<span class="activity-timer-chip">🐉 Monstrum: ' +
-              App.formatDuration(_mcSpawnRem) +
-              "</span>",
-          );
-        }
+      } else if (
+        _mc.state === "idle" &&
+        _mc.nextSpawnAt &&
+        _mc.nextSpawnAt - mNow > 0
+      ) {
+        chips.push(
+          '<button class="activity-timer-chip" onclick="App.showSection(\'camp\');App.setCampTab(\'monstrum\')" style="cursor:pointer">🐉 Monstrum: ' +
+            App.formatDuration(_mc.nextSpawnAt - mNow) +
+            "</button>",
+        );
+      } else if (_mc.state === "idle") {
+        chips.push(
+          '<button class="activity-timer-chip" onclick="App.showSection(\'camp\');App.setCampTab(\'monstrum\')" style="' +
+            _READY_STYLE +
+            '">🐉 Monstrum: Gotowe!</button>',
+        );
       }
     }
     if (act.type === "hunting") {
@@ -8198,13 +8260,15 @@ const App = (function () {
       var _robUntil = char.robCooldownUntil || 0;
       if (_robUntil > now) {
         chips.push(
-          '<span class="activity-timer-chip">🎒 Kradzież: ' +
+          '<button class="activity-timer-chip" onclick="App.showSection(\'thieves\')" style="cursor:pointer">🎒 Kradzież: ' +
             App.formatDuration(_robUntil - now) +
-            "</span>",
+            "</button>",
         );
       } else {
         chips.push(
-          '<span class="activity-timer-chip" style="color:#4ab04a">🎒 Kradzież: gotowa!</span>',
+          '<button class="activity-timer-chip" onclick="App.showSection(\'thieves\')" style="' +
+            _READY_STYLE +
+            '">🎒 Kradzież: gotowa!</button>',
         );
       }
     }
@@ -8212,13 +8276,15 @@ const App = (function () {
       var _burgUntil = char.burglaryCooldownUntil || 0;
       if (_burgUntil > now) {
         chips.push(
-          '<span class="activity-timer-chip">🔑 Włamanie: ' +
+          '<button class="activity-timer-chip" onclick="App.showSection(\'thieves\')" style="cursor:pointer">🔑 Włamanie: ' +
             App.formatDuration(_burgUntil - now) +
-            "</span>",
+            "</button>",
         );
       } else {
         chips.push(
-          '<span class="activity-timer-chip" style="color:#4ab04a">🔑 Włamanie: gotowe!</span>',
+          '<button class="activity-timer-chip" onclick="App.showSection(\'thieves\')" style="' +
+            _READY_STYLE +
+            '">🔑 Włamanie: gotowe!</button>',
         );
       }
     }
@@ -8228,13 +8294,15 @@ const App = (function () {
       var _nadzorcaRem = Math.max(0, _nadzorcaCd - (now - _nadzorcaLast));
       if (_nadzorcaRem > 0) {
         chips.push(
-          '<span class="activity-timer-chip">⛏ Nadzorca: ' +
+          '<button class="activity-timer-chip" onclick="App.showSection(\'mine\')" style="cursor:pointer">⛏ Nadzorca: ' +
             App.formatDuration(_nadzorcaRem) +
-            "</span>",
+            "</button>",
         );
       } else {
         chips.push(
-          '<span class="activity-timer-chip" style="color:#4ab04a">⛏ Nadzorca: gotowy!</span>',
+          '<button class="activity-timer-chip" onclick="App.showSection(\'mine\')" style="' +
+            _READY_STYLE +
+            '">⛏ Nadzorca: gotowy!</button>',
         );
       }
     }
@@ -11333,6 +11401,14 @@ const App = (function () {
       description:
         "Twoje zwinne ręce i wyczulone zmysły sprawiają, że z każdego cyklu zbieractwa wynoszisz o 1 XP więcej.",
     },
+    alchemik: {
+      id: "alchemik",
+      name: "Alchemik",
+      lpCost: 10,
+      goldCost: 3000,
+      description:
+        "Lata spędzone przy stole alchemicznym nauczyły cię wzorcowej organizacji pracy. Kolejka warzenia mikstur może pomieścić do 100 pozycji zamiast zwykłych 10.",
+    },
   };
 
   App.renderSkills = function () {
@@ -12604,6 +12680,165 @@ const App = (function () {
     }
   };
 
+  App.renderRedLantern = function () {
+    var container = document.getElementById("red-lantern-container");
+    if (!container) return;
+    var char = App.state.character;
+    if (!char) {
+      container.innerHTML =
+        '<div style="color:var(--text3)">Brak danych postaci.</div>';
+      return;
+    }
+
+    var _RL_LEVELS = [
+      { minVisits: 0, gold: 500, defenseBonus: 3, name: "Przechodzeń" },
+      { minVisits: 5, gold: 1000, defenseBonus: 5, name: "Znajomy" },
+      { minVisits: 12, gold: 1500, defenseBonus: 10, name: "Stały bywalec" },
+      { minVisits: 22, gold: 2000, defenseBonus: 14, name: "Ulubieniec" },
+      { minVisits: 35, gold: 3000, defenseBonus: 20, name: "Patron" },
+    ];
+
+    var visits = char.redLanternVisits || 0;
+    var todayVisited = !char.redLanternAvailable;
+    var rlb = char.activeEffects && char.activeEffects.redLanternBuff;
+    var buffActive = !!(rlb && rlb.expiresAt > Date.now());
+
+    var currentLevelIdx = 0;
+    for (var i = _RL_LEVELS.length - 1; i >= 0; i--) {
+      if (visits >= _RL_LEVELS[i].minVisits) {
+        currentLevelIdx = i;
+        break;
+      }
+    }
+    var currentLevel = _RL_LEVELS[currentLevelIdx];
+    var nextLevel =
+      currentLevelIdx < _RL_LEVELS.length - 1
+        ? _RL_LEVELS[currentLevelIdx + 1]
+        : null;
+
+    var html =
+      '<div class="panel-box"><div class="panel-box-body" style="padding:30px 20px"><div class="daily-reward-box">';
+    html +=
+      '<div style="font-size:3rem;line-height:1;margin-bottom:4px' +
+      (buffActive ? "" : ";filter:grayscale(0.4) opacity(0.8)") +
+      '">🏮</div>';
+    html += '<div class="dr-title">Czerwona Latarnia</div>';
+    html +=
+      '<div class="dr-subtitle">Przybytek w mieście portowym Khorinis, gdzie za odpowiednią opłatą można zrelaksować się i odzyskać siły.<br>Raz dziennie wizyta daje <strong style="color:var(--text2)">+' +
+      currentLevel.defenseBonus +
+      " do Obrony</strong> przez 3 godziny.</div>";
+
+    html +=
+      '<div style="margin:16px 0 8px;font-size:0.82rem;color:var(--text3)">Twoje wizyty: <strong style="color:var(--text2)">' +
+      visits +
+      "</strong>";
+    if (nextLevel) {
+      html +=
+        ' &nbsp;|&nbsp; Do następnego poziomu: <strong style="color:var(--text2)">' +
+        Math.max(0, nextLevel.minVisits - visits) +
+        "</strong> wizyt";
+    }
+    html += "</div>";
+
+    html +=
+      '<div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin:10px 0">';
+    for (var j = 0; j < _RL_LEVELS.length; j++) {
+      var lvl = _RL_LEVELS[j];
+      var isCurrentLvl = j === currentLevelIdx;
+      var isUnlocked = visits >= lvl.minVisits;
+      var border = isCurrentLvl
+        ? "border:1px solid rgba(200,90,50,0.7)"
+        : "border:1px solid var(--border)";
+      var bg = isCurrentLvl ? "background:rgba(200,90,50,0.08)" : "";
+      var opacity = isUnlocked ? "" : "opacity:0.45;";
+      html +=
+        '<div class="skill-card" style="flex:1;min-width:130px;max-width:160px;' +
+        border +
+        ";" +
+        bg +
+        ";" +
+        opacity +
+        ';text-align:center">';
+      html +=
+        '<div style="min-height:1.4rem;display:flex;align-items:center;justify-content:center;margin-bottom:4px">';
+      if (isCurrentLvl)
+        html +=
+          '<span class="skill-owned-badge" style="color:#e8a070;background:rgba(200,90,50,0.15);border-color:rgba(200,90,50,0.4)">✦ Aktualny</span>';
+      html += "</div>";
+      html +=
+        '<div style="font-size:0.85rem;font-weight:600;color:var(--text2);margin-bottom:6px">' +
+        esc(lvl.name) +
+        "</div>";
+      html +=
+        '<div class="skill-desc" style="font-size:0.78rem;text-align:center">Od ' +
+        lvl.minVisits +
+        " wizyt<br><strong>+" +
+        lvl.defenseBonus +
+        " Obrony</strong><br>" +
+        lvl.gold +
+        " zł/wizyta</div>";
+      html += "</div>";
+    }
+    html += "</div>";
+
+    if (buffActive) {
+      html +=
+        '<div class="dr-countdown" style="margin:8px 0">Efekt aktywny — pozostało: <strong id="rl-buff-countdown">' +
+        App.formatDuration(Math.max(0, rlb.expiresAt - Date.now())) +
+        "</strong></div>";
+    }
+
+    if (todayVisited && !buffActive) {
+      html +=
+        '<div style="font-size:0.78rem;color:var(--text3);margin-top:8px">Efekt wygasł. Wróć jutro po nową wizytę.</div>';
+    } else if (!todayVisited) {
+      html +=
+        '<button class="btn btn-primary" style="margin-top:12px;background:linear-gradient(180deg,#c0552a,#7b2c10);box-shadow:0 0 12px rgba(200,90,50,0.4)" onclick="App.visitRedLantern()">Wejdź (' +
+        currentLevel.gold +
+        " zł)</button>";
+    }
+
+    if (!todayVisited) {
+      html +=
+        '<div style="font-size:0.8rem;color:var(--text3);margin-top:8px">Efekt: <strong style="color:var(--text)">+' +
+        currentLevel.defenseBonus +
+        " Obrony</strong> przez 3 godziny</div>";
+    }
+
+    html += "</div></div></div>";
+    container.innerHTML = html;
+  };
+
+  App.visitRedLantern = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/game/red-lantern/visit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.state.character = data.character || App.state.character;
+      App.fixServerTimestamps(App.state.character);
+      App.updateCharacterUI(App.state.character);
+      App.renderRedLantern();
+      App.showNotification(
+        "Odwiedziłeś Czerwoną Latarnię! +" +
+          data.defenseBonus +
+          " do Obrony przez 3 godziny.",
+        "success",
+      );
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
   App._prefetchCampState = async function () {
     var token = localStorage.getItem("mg_token");
     try {
@@ -12617,8 +12852,105 @@ const App = (function () {
       App.renderActiveChatMessages();
       App.updateChatChannelSwitcher();
       if (App.state.myCampId) App._checkMonstrumBlink();
+      if (App.state.myCampId) App._fetchWarStateForAlert();
       if (App.state.currentSection === "guard") App.renderGuardView();
     } catch (e) {}
+  };
+
+  App._fetchWarStateForAlert = async function () {
+    if (!App.state.myCampId) return;
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/war/state", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!res.ok) return;
+      var data = await res.json();
+      App._checkAndShowWarJoinAlert(data.wars || []);
+    } catch (e) {}
+  };
+
+  App._checkAndShowWarJoinAlert = function (wars) {
+    if (!App.state.myCampId) return;
+    for (var i = 0; i < wars.length; i++) {
+      var war = wars[i];
+      if (App.state._warJoinAlertShown.has(war.id)) continue;
+      if (war.status !== "active" && war.status !== "countdown") continue;
+      var canJoin = war.iAmAttacker || war.type !== "napad";
+      if (!canJoin) continue;
+      if (war.iAmJoined) continue;
+      App.state._warJoinAlertShown.add(war.id);
+      App._showWarJoinModal(war);
+      break;
+    }
+  };
+
+  App._showWarJoinModal = function (war) {
+    var existing = document.getElementById("war-join-alert-overlay");
+    if (existing) existing.parentNode.removeChild(existing);
+
+    var isNapad = war.type === "napad";
+    var title = isNapad ? "&#x26A0; Napad!" : "&#x2694; Wezwanie do walki!";
+    var titleColor = isNapad ? "#e05555" : "var(--gold)";
+    var roleText = war.iAmAttacker
+      ? "Twój obóz atakuje."
+      : "Twój obóz jest atakowany.";
+    var bodyText = isNapad
+      ? war.iAmAttacker
+        ? "Obóz wyrusza na napad! Dołącz do atakujących."
+        : "Obóz jest napadany! Zbierzcie siły do obrony."
+      : "Trwa zbieranie wojowników. Dołącz zanim bitwa się rozpocznie!";
+
+    var overlay = document.createElement("div");
+    overlay.id = "war-join-alert-overlay";
+    overlay.style.cssText =
+      "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:9999;display:flex;align-items:center;justify-content:center";
+
+    var panel = document.createElement("div");
+    panel.style.cssText =
+      "background:var(--panel,#1a1a1a);border:2px solid var(--gold,#c9a84c);border-radius:8px;padding:28px 32px;max-width:420px;width:90%;text-align:center;box-shadow:0 0 40px rgba(201,168,76,0.25)";
+
+    var titleEl = document.createElement("div");
+    titleEl.style.cssText =
+      "font-family:'Cinzel',serif;font-size:1.15rem;font-weight:700;color:" +
+      titleColor +
+      ";margin-bottom:14px";
+    titleEl.innerHTML = title;
+
+    var vsEl = document.createElement("div");
+    vsEl.style.cssText =
+      "font-size:0.93rem;color:var(--text,#ddd);margin-bottom:8px";
+    vsEl.textContent = war.attackerCampName + " vs " + war.defenderCampName;
+
+    var roleEl = document.createElement("div");
+    roleEl.style.cssText =
+      "font-size:0.84rem;font-weight:600;color:" +
+      (war.iAmAttacker ? "#e0b84b" : "#e05555") +
+      ";margin-bottom:8px";
+    roleEl.textContent = roleText;
+
+    var bodyEl = document.createElement("div");
+    bodyEl.style.cssText =
+      "font-size:0.84rem;color:var(--text2,#aaa);margin-bottom:22px";
+    bodyEl.textContent = bodyText;
+
+    var btn = document.createElement("button");
+    btn.className = "btn btn-primary";
+    btn.style.cssText = "font-size:0.9rem;padding:8px 28px";
+    btn.textContent = "Rozumiem";
+    btn.onclick = function () {
+      overlay.parentNode.removeChild(overlay);
+      App.showSection("camp");
+      App.setCampTab("war");
+    };
+
+    panel.appendChild(titleEl);
+    panel.appendChild(vsEl);
+    panel.appendChild(roleEl);
+    panel.appendChild(bodyEl);
+    panel.appendChild(btn);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
   };
 
   App._checkMonstrumBlink = async function () {
@@ -13802,6 +14134,7 @@ const App = (function () {
       var data = await res.json();
       if (App.state.campTab !== "war") return;
       App.state.warData = data;
+      App._checkAndShowWarJoinAlert(data.wars || []);
       App._renderWarTabContent(container, data);
     } catch (e) {
       container.innerHTML =
@@ -13883,6 +14216,10 @@ const App = (function () {
         loserCampName: lbr.loserCampName,
         attackerCount: lbr.attackerCount,
         defenderCount: lbr.defenderCount,
+        moraleA: lbr.moraleA,
+        moraleD: lbr.moraleD,
+        aCampMemberCount: lbr.aCampMemberCount,
+        dCampMemberCount: lbr.dCampMemberCount,
         endedAt: lbr.endedAt,
         isMyWin: lbr.isWinner,
       });
@@ -14052,11 +14389,28 @@ const App = (function () {
       war.attackerConfirmedCount +
       " potwierdziło</span></div>";
     html +=
-      '<div style="background:var(--panel2);border-radius:3px;height:6px;margin-bottom:6px"><div style="background:' +
+      '<div style="background:var(--panel2);border-radius:3px;height:6px;margin-bottom:4px"><div style="background:' +
       (aPct >= 100 ? "#4ab04a" : "var(--gold)") +
       ";height:6px;border-radius:3px;width:" +
       aPct +
       '%"></div></div>';
+    if (war.aCampMemberCount > 0) {
+      var _morA = Math.sqrt(
+        Math.min(1, war.attackerPlayers.length / war.aCampMemberCount),
+      );
+      var _morACol =
+        _morA >= 0.85 ? "#4ab04a" : _morA >= 0.55 ? "#e0b84b" : "#e05555";
+      html +=
+        '<div style="font-size:0.75rem;color:var(--text3);margin-bottom:8px">Morale: <strong style="color:' +
+        _morACol +
+        '">×' +
+        _morA.toFixed(2) +
+        '</strong> <span style="color:var(--text3)">(' +
+        war.attackerPlayers.length +
+        "/" +
+        war.aCampMemberCount +
+        " obozu)</span></div>";
+    }
     if (war.type !== "napad") {
       var dPct = Math.min(
         100,
@@ -14071,11 +14425,28 @@ const App = (function () {
         war.defenderConfirmedCount +
         " potwierdziło</span></div>";
       html +=
-        '<div style="background:var(--panel2);border-radius:3px;height:6px"><div style="background:' +
+        '<div style="background:var(--panel2);border-radius:3px;height:6px;margin-bottom:4px"><div style="background:' +
         (dPct >= 100 ? "#4ab04a" : "var(--gold)") +
         ";height:6px;border-radius:3px;width:" +
         dPct +
         '%"></div></div>';
+      if (war.dCampMemberCount > 0) {
+        var _morD = Math.sqrt(
+          Math.min(1, war.defenderPlayers.length / war.dCampMemberCount),
+        );
+        var _morDCol =
+          _morD >= 0.85 ? "#4ab04a" : _morD >= 0.55 ? "#e0b84b" : "#e05555";
+        html +=
+          '<div style="font-size:0.75rem;color:var(--text3);margin-bottom:8px">Morale: <strong style="color:' +
+          _morDCol +
+          '">×' +
+          _morD.toFixed(2) +
+          '</strong> <span style="color:var(--text3)">(' +
+          war.defenderPlayers.length +
+          "/" +
+          war.dCampMemberCount +
+          " obozu)</span></div>";
+      }
     }
     html += "</div>";
 
@@ -14134,7 +14505,7 @@ const App = (function () {
         var badgeColor = p.confirmed ? "#4ab04a" : "var(--text3)";
         var strBadge =
           p.strength != null
-            ? ' <span style="color:#e0b84b;font-size:0.72rem">⚡' +
+            ? ' <span style="color:#e0b84b;font-size:0.72rem" title="Moc postaci: 2×atak + obrona">⚡' +
               p.strength +
               "</span>"
             : "";
@@ -14205,7 +14576,6 @@ const App = (function () {
     var aCampName = opts.attackerCampName || "?";
     var dCampName = opts.defenderCampName || "?";
     var winnerName = opts.winnerCampName || "?";
-    var loserName = opts.loserCampName || "?";
     var aCount = opts.attackerCount || 0;
     var dCount = opts.defenderCount || 0;
     var isMyWin =
@@ -14213,6 +14583,10 @@ const App = (function () {
     var endedAtStr = opts.endedAt
       ? new Date(opts.endedAt).toLocaleString("pl-PL")
       : null;
+    var moraleA = opts.moraleA != null ? opts.moraleA : null;
+    var moraleD = opts.moraleD != null ? opts.moraleD : null;
+    var aCampMemberCount = opts.aCampMemberCount || null;
+    var dCampMemberCount = opts.dCampMemberCount || null;
 
     var borderColor =
       isMyWin === true
@@ -14229,12 +14603,12 @@ const App = (function () {
 
     var aRoundWins = 0,
       dRoundWins = 0,
-      styleBonusCount = 0,
-      strOverrides = 0;
-    var aStrSum = 0,
-      aStrN = 0,
-      dStrSum = 0,
-      dStrN = 0;
+      styleBonusCount = 0;
+    var aBaseSum = 0,
+      aBaseN = 0,
+      dBaseSum = 0,
+      dBaseN = 0;
+    var hasNewFormat = rounds.length > 0 && rounds[0].attackerBase != null;
     var hasWaves = rounds.length > 0 && rounds[0].wave != null;
 
     for (var ri = 0; ri < rounds.length; ri++) {
@@ -14242,18 +14616,23 @@ const App = (function () {
       if (r.winner === "attacker") aRoundWins++;
       else dRoundWins++;
       if (r.styleBonus) styleBonusCount++;
-      if (r.strengthOverride) strOverrides++;
-      if (r.attackerStrength != null) {
-        aStrSum += r.attackerStrength;
-        aStrN++;
+      if (r.attackerBase != null) {
+        aBaseSum += r.attackerBase;
+        aBaseN++;
+      } else if (r.attackerStrength != null) {
+        aBaseSum += r.attackerStrength;
+        aBaseN++;
       }
-      if (r.defenderStrength != null) {
-        dStrSum += r.defenderStrength;
-        dStrN++;
+      if (r.defenderBase != null) {
+        dBaseSum += r.defenderBase;
+        dBaseN++;
+      } else if (r.defenderStrength != null) {
+        dBaseSum += r.defenderStrength;
+        dBaseN++;
       }
     }
-    var aAvgStr = aStrN > 0 ? Math.round(aStrSum / aStrN) : null;
-    var dAvgStr = dStrN > 0 ? Math.round(dStrSum / dStrN) : null;
+    var aAvgBase = aBaseN > 0 ? Math.round(aBaseSum / aBaseN) : null;
+    var dAvgBase = dBaseN > 0 ? Math.round(dBaseSum / dBaseN) : null;
 
     var html =
       '<div style="border:1px solid ' +
@@ -14314,11 +14693,26 @@ const App = (function () {
       '">' +
       aRoundWins +
       "</div></div>";
-    if (aAvgStr !== null)
+    if (aAvgBase !== null)
       html +=
-        '<div><div style="font-size:0.68rem;color:var(--text3)">Śr. siła</div><div style="color:#e0b84b;font-size:0.9rem">⚡' +
-        aAvgStr +
+        '<div><div style="font-size:0.68rem;color:var(--text3)">Śr. baza</div><div style="color:#e0b84b;font-size:0.9rem" title="Średnia MOC_POSTACI = 2×atak+obrona">⚡' +
+        aAvgBase +
         "</div></div>";
+    if (moraleA !== null) {
+      var _mACol =
+        moraleA >= 0.85 ? "#4ab04a" : moraleA >= 0.55 ? "#e0b84b" : "#e05555";
+      var _mAInfo = aCampMemberCount
+        ? " (" + aCount + "/" + aCampMemberCount + ")"
+        : "";
+      html +=
+        '<div><div style="font-size:0.68rem;color:var(--text3)">Morale</div><div style="color:' +
+        _mACol +
+        ';font-size:0.9rem" title="√(w walce / wszyscy w obozie)">×' +
+        moraleA.toFixed(2) +
+        '<span style="font-size:0.65rem;color:var(--text3)">' +
+        esc(_mAInfo) +
+        "</span></div></div>";
+    }
     html += "</div></div>";
 
     html += '<div style="flex:1;min-width:150px;padding:8px 14px">';
@@ -14337,11 +14731,26 @@ const App = (function () {
       '">' +
       dRoundWins +
       "</div></div>";
-    if (dAvgStr !== null)
+    if (dAvgBase !== null)
       html +=
-        '<div><div style="font-size:0.68rem;color:var(--text3)">Śr. siła</div><div style="color:#e0b84b;font-size:0.9rem">⚡' +
-        dAvgStr +
+        '<div><div style="font-size:0.68rem;color:var(--text3)">Śr. baza</div><div style="color:#e0b84b;font-size:0.9rem" title="Średnia MOC_POSTACI = 2×atak+obrona">⚡' +
+        dAvgBase +
         "</div></div>";
+    if (moraleD !== null) {
+      var _mDCol =
+        moraleD >= 0.85 ? "#4ab04a" : moraleD >= 0.55 ? "#e0b84b" : "#e05555";
+      var _mDInfo = dCampMemberCount
+        ? " (" + dCount + "/" + dCampMemberCount + ")"
+        : "";
+      html +=
+        '<div><div style="font-size:0.68rem;color:var(--text3)">Morale</div><div style="color:' +
+        _mDCol +
+        ';font-size:0.9rem" title="√(w walce / wszyscy w obozie)">×' +
+        moraleD.toFixed(2) +
+        '<span style="font-size:0.65rem;color:var(--text3)">' +
+        esc(_mDInfo) +
+        "</span></div></div>";
+    }
     html += "</div></div>";
 
     html += "</div>";
@@ -14356,16 +14765,7 @@ const App = (function () {
         styleBonusCount +
         " " +
         ovTxt +
-        " z bonusem stylu (+25% siły)</div>";
-    } else if (strOverrides > 0) {
-      var ovTxt2 =
-        strOverrides === 1 ? "starcie rozstrzygnięto" : "starć rozstrzygnięto";
-      html +=
-        '<div style="padding:5px 14px;background:rgba(224,184,75,0.07);border-bottom:1px solid var(--border2);font-size:0.74rem;color:#c8a83c">⚡ ' +
-        strOverrides +
-        " " +
-        ovTxt2 +
-        " zasadą 300 siły</div>";
+        " z bonusem KPN (×1.25)</div>";
     }
     if (opts.warType === "napad") {
       html +=
@@ -14377,130 +14777,269 @@ const App = (function () {
         '<div style="padding:10px 14px;color:var(--text3);font-size:0.79rem">Brak szczegółów walk dla tego starcia.</div>';
     } else {
       html += '<div style="overflow-x:auto">';
-      html +=
-        '<table style="width:100%;border-collapse:collapse;font-size:0.76rem;min-width:560px">';
-      html += '<thead><tr style="background:rgba(0,0,0,0.22)">';
-      var _hdr = [
-        "#",
-        "Atakujący",
-        "⚡Siła",
-        "Styl",
-        "Obrońca",
-        "⚡Siła",
-        "Styl",
-        "Zwycięzca",
-        "Powód",
-      ];
-      var _hal = [
-        "center",
-        "left",
-        "center",
-        "center",
-        "left",
-        "center",
-        "center",
-        "center",
-        "center",
-      ];
-      for (var _hi = 0; _hi < _hdr.length; _hi++) {
+      if (hasNewFormat) {
         html +=
-          '<th style="padding:4px 5px;color:var(--text3);font-weight:500;text-align:' +
-          _hal[_hi] +
-          ';border-bottom:1px solid var(--border);white-space:nowrap">' +
-          _hdr[_hi] +
-          "</th>";
-      }
-      html += "</tr></thead><tbody>";
-
-      var curWave = null;
-      for (var ri2 = 0; ri2 < rounds.length; ri2++) {
-        var rnd = rounds[ri2];
-        var aWon = rnd.winner === "attacker";
-
-        if (hasWaves && rnd.wave != null && rnd.wave !== curWave) {
-          curWave = rnd.wave;
+          '<table style="width:100%;border-collapse:collapse;font-size:0.75rem;min-width:540px">';
+        html += '<thead><tr style="background:rgba(0,0,0,0.22)">';
+        var _hdrs = [
+          "#",
+          "Atakujący",
+          "Obrońca",
+          "→Eff.A",
+          "→Eff.D",
+          "KPN",
+          "+Zmęcz",
+          "Zwycięzca",
+        ];
+        var _hals = [
+          "center",
+          "left",
+          "left",
+          "center",
+          "center",
+          "center",
+          "center",
+          "center",
+        ];
+        for (var _hi = 0; _hi < _hdrs.length; _hi++) {
           html +=
-            '<tr><td colspan="9" style="padding:2px 8px;background:rgba(0,0,0,0.28);color:var(--text3);font-size:0.7rem;font-style:italic;border-bottom:1px solid var(--border2)">— Fala ' +
-            curWave +
-            " —</td></tr>";
+            '<th style="padding:4px 5px;color:var(--text3);font-weight:500;text-align:' +
+            _hals[_hi] +
+            ';border-bottom:1px solid var(--border);white-space:nowrap">' +
+            _hdrs[_hi] +
+            "</th>";
         }
+        html += "</tr></thead><tbody>";
 
-        var aStyleStr =
-          WAR_STYLE_NAMES[rnd.attackerStyle] || rnd.attackerStyle || "?";
-        var dStyleStr =
-          WAR_STYLE_NAMES[rnd.defenderStyle] || rnd.defenderStyle || "?";
-        var reason, reasonCol;
-        if (rnd.styleBonus) {
-          reason = "⚔ bonus";
-          reasonCol = "#c8a83c";
-        } else if (rnd.strengthOverride) {
-          reason = "⚡ siła";
-          reasonCol = "#c8a83c";
-        } else {
-          reason = "siła";
-          reasonCol = "var(--text3)";
+        var curWave = null;
+        for (var ri2 = 0; ri2 < rounds.length; ri2++) {
+          var rnd = rounds[ri2];
+          var aWon = rnd.winner === "attacker";
+
+          if (hasWaves && rnd.wave != null && rnd.wave !== curWave) {
+            curWave = rnd.wave;
+            html +=
+              '<tr><td colspan="8" style="padding:2px 8px;background:rgba(0,0,0,0.28);color:var(--text3);font-size:0.7rem;font-style:italic;border-bottom:1px solid var(--border2)">— Fala ' +
+              curWave +
+              " —</td></tr>";
+          }
+
+          var aBase = rnd.attackerBase != null ? rnd.attackerBase : "?";
+          var aWsp = rnd.attackerWsp != null ? rnd.attackerWsp : 1;
+          var aFat = rnd.attackerFatigue || 0;
+          var aEff =
+            rnd.attackerEffective != null ? rnd.attackerEffective : "?";
+          var dBase = rnd.defenderBase != null ? rnd.defenderBase : "?";
+          var dWsp = rnd.defenderWsp != null ? rnd.defenderWsp : 1;
+          var dFat = rnd.defenderFatigue || 0;
+          var dEff =
+            rnd.defenderEffective != null ? rnd.defenderEffective : "?";
+          var aStyleStr =
+            WAR_STYLE_NAMES[rnd.attackerStyle] || rnd.attackerStyle || "?";
+          var dStyleStr =
+            WAR_STYLE_NAMES[rnd.defenderStyle] || rnd.defenderStyle || "?";
+
+          var aFormula =
+            '<div style="font-size:0.65rem;color:var(--text3);white-space:nowrap;margin-top:1px">';
+          aFormula += "⚡" + aBase;
+          aFormula +=
+            ' <span style="color:' +
+            (aWsp > 1 ? "#e0b84b" : "var(--text3)") +
+            '">×' +
+            aWsp.toFixed(2) +
+            "</span>";
+          if (aFat > 0)
+            aFormula += ' <span style="color:#e05555">−' + aFat + "</span>";
+          aFormula += "</div>";
+
+          var dFormula =
+            '<div style="font-size:0.65rem;color:var(--text3);white-space:nowrap;margin-top:1px">';
+          dFormula += "⚡" + dBase;
+          dFormula +=
+            ' <span style="color:' +
+            (dWsp > 1 ? "#e0b84b" : "var(--text3)") +
+            '">×' +
+            dWsp.toFixed(2) +
+            "</span>";
+          if (dFat > 0)
+            dFormula += ' <span style="color:#e05555">−' + dFat + "</span>";
+          dFormula += "</div>";
+
+          var kpnLabel = "—";
+          if (aWsp > 1 && dWsp <= 1)
+            kpnLabel = '<span style="color:#e0b84b">A ×1.25</span>';
+          else if (dWsp > 1 && aWsp <= 1)
+            kpnLabel = '<span style="color:#e0b84b">O ×1.25</span>';
+          else if (aWsp > 1 && dWsp > 1)
+            kpnLabel = '<span style="color:#e0b84b">Obaj</span>';
+
+          var fatigueDelta = rnd.fatigueDelta != null ? rnd.fatigueDelta : "—";
+          var rowBg = ri2 % 2 === 0 ? "transparent" : "rgba(255,255,255,0.025)";
+
+          html +=
+            '<tr style="background:' +
+            rowBg +
+            ';border-bottom:1px solid var(--border2)">';
+          html +=
+            '<td style="padding:3px 5px;color:var(--text3);text-align:center">' +
+            (ri2 + 1) +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px"><div style="color:' +
+            (aWon ? "#4ab04a" : "var(--text3)") +
+            ";font-weight:" +
+            (aWon ? "600" : "normal") +
+            '">' +
+            esc(rnd.attackerName || "?") +
+            '<span style="color:var(--text3);font-size:0.65rem"> [' +
+            esc(aStyleStr) +
+            "]</span></div>" +
+            aFormula +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px"><div style="color:' +
+            (!aWon ? "#4ab04a" : "var(--text3)") +
+            ";font-weight:" +
+            (!aWon ? "600" : "normal") +
+            '">' +
+            esc(rnd.defenderName || "?") +
+            '<span style="color:var(--text3);font-size:0.65rem"> [' +
+            esc(dStyleStr) +
+            "]</span></div>" +
+            dFormula +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;text-align:center;font-weight:600;color:' +
+            (aWon ? "#4ab04a" : "var(--text3)") +
+            '">' +
+            aEff +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;text-align:center;font-weight:600;color:' +
+            (!aWon ? "#4ab04a" : "var(--text3)") +
+            '">' +
+            dEff +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;text-align:center;font-size:0.73rem">' +
+            kpnLabel +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;text-align:center;color:' +
+            (fatigueDelta > 0 ? "#c8603a" : "var(--text3)") +
+            ';font-size:0.78rem">' +
+            (fatigueDelta > 0 ? "+" + fatigueDelta : fatigueDelta) +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;text-align:center;color:#4ab04a;font-weight:600">' +
+            esc(aWon ? rnd.attackerName || "?" : rnd.defenderName || "?") +
+            "</td>";
+          html += "</tr>";
         }
-        var rowBg = ri2 % 2 === 0 ? "transparent" : "rgba(255,255,255,0.025)";
-
+        html += "</tbody></table>";
+      } else {
         html +=
-          '<tr style="background:' +
-          rowBg +
-          ';border-bottom:1px solid var(--border2)">';
-        html +=
-          '<td style="padding:3px 5px;color:var(--text3);text-align:center">' +
-          (ri2 + 1) +
-          "</td>";
-        html +=
-          '<td style="padding:3px 5px;color:' +
-          (aWon ? "#4ab04a" : "var(--text3)") +
-          ";font-weight:" +
-          (aWon ? "600" : "normal") +
-          '">' +
-          esc(rnd.attackerName) +
-          "</td>";
-        var aBonus = rnd.styleBonus || rnd.strengthOverride;
-        html +=
-          '<td style="padding:3px 5px;text-align:center;color:' +
-          (aWon && aBonus ? "#e0b84b" : aWon ? "#70c270" : "var(--text3)") +
-          '">' +
-          (rnd.attackerStrength != null ? rnd.attackerStrength : "?") +
-          "</td>";
-        html +=
-          '<td style="padding:3px 5px;text-align:center;color:var(--text2);white-space:nowrap">' +
-          esc(aStyleStr) +
-          "</td>";
-        html +=
-          '<td style="padding:3px 5px;color:' +
-          (!aWon ? "#4ab04a" : "var(--text3)") +
-          ";font-weight:" +
-          (!aWon ? "600" : "normal") +
-          '">' +
-          esc(rnd.defenderName) +
-          "</td>";
-        html +=
-          '<td style="padding:3px 5px;text-align:center;color:' +
-          (!aWon && aBonus ? "#e0b84b" : !aWon ? "#70c270" : "var(--text3)") +
-          '">' +
-          (rnd.defenderStrength != null ? rnd.defenderStrength : "?") +
-          "</td>";
-        html +=
-          '<td style="padding:3px 5px;text-align:center;color:var(--text2);white-space:nowrap">' +
-          esc(dStyleStr) +
-          "</td>";
-        html +=
-          '<td style="padding:3px 5px;text-align:center;color:#4ab04a;font-weight:600">' +
-          esc(aWon ? rnd.attackerName : rnd.defenderName) +
-          "</td>";
-        html +=
-          '<td style="padding:3px 5px;text-align:center;color:' +
-          reasonCol +
-          ';white-space:nowrap">' +
-          reason +
-          "</td>";
-        html += "</tr>";
+          '<table style="width:100%;border-collapse:collapse;font-size:0.76rem;min-width:480px">';
+        html += '<thead><tr style="background:rgba(0,0,0,0.22)">';
+        var _hdrO = [
+          "#",
+          "Atakujący",
+          "⚡Siła",
+          "Styl",
+          "Obrońca",
+          "⚡Siła",
+          "Styl",
+          "Zwycięzca",
+        ];
+        var _halO = [
+          "center",
+          "left",
+          "center",
+          "center",
+          "left",
+          "center",
+          "center",
+          "center",
+        ];
+        for (var _hio = 0; _hio < _hdrO.length; _hio++) {
+          html +=
+            '<th style="padding:4px 5px;color:var(--text3);font-weight:500;text-align:' +
+            _halO[_hio] +
+            ';border-bottom:1px solid var(--border);white-space:nowrap">' +
+            _hdrO[_hio] +
+            "</th>";
+        }
+        html += "</tr></thead><tbody>";
+        var curWaveO = null;
+        for (var rio = 0; rio < rounds.length; rio++) {
+          var rndo = rounds[rio];
+          var aWonO = rndo.winner === "attacker";
+          if (hasWaves && rndo.wave != null && rndo.wave !== curWaveO) {
+            curWaveO = rndo.wave;
+            html +=
+              '<tr><td colspan="8" style="padding:2px 8px;background:rgba(0,0,0,0.28);color:var(--text3);font-size:0.7rem;font-style:italic;border-bottom:1px solid var(--border2)">— Fala ' +
+              curWaveO +
+              " —</td></tr>";
+          }
+          var rowBgO =
+            rio % 2 === 0 ? "transparent" : "rgba(255,255,255,0.025)";
+          html +=
+            '<tr style="background:' +
+            rowBgO +
+            ';border-bottom:1px solid var(--border2)">';
+          html +=
+            '<td style="padding:3px 5px;color:var(--text3);text-align:center">' +
+            (rio + 1) +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;color:' +
+            (aWonO ? "#4ab04a" : "var(--text3)") +
+            ";font-weight:" +
+            (aWonO ? "600" : "normal") +
+            '">' +
+            esc(rndo.attackerName || "?") +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;text-align:center;color:' +
+            (aWonO ? "#70c270" : "var(--text3)") +
+            '">' +
+            (rndo.attackerStrength != null ? rndo.attackerStrength : "?") +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;text-align:center;color:var(--text2);white-space:nowrap">' +
+            esc(
+              WAR_STYLE_NAMES[rndo.attackerStyle] || rndo.attackerStyle || "?",
+            ) +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;color:' +
+            (!aWonO ? "#4ab04a" : "var(--text3)") +
+            ";font-weight:" +
+            (!aWonO ? "600" : "normal") +
+            '">' +
+            esc(rndo.defenderName || "?") +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;text-align:center;color:' +
+            (!aWonO ? "#70c270" : "var(--text3)") +
+            '">' +
+            (rndo.defenderStrength != null ? rndo.defenderStrength : "?") +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;text-align:center;color:var(--text2);white-space:nowrap">' +
+            esc(
+              WAR_STYLE_NAMES[rndo.defenderStyle] || rndo.defenderStyle || "?",
+            ) +
+            "</td>";
+          html +=
+            '<td style="padding:3px 5px;text-align:center;color:#4ab04a;font-weight:600">' +
+            esc(aWonO ? rndo.attackerName || "?" : rndo.defenderName || "?") +
+            "</td>";
+          html += "</tr>";
+        }
+        html += "</tbody></table>";
       }
-
-      html += "</tbody></table></div>";
+      html += "</div>";
     }
 
     html += "</div>";
@@ -14573,6 +15112,10 @@ const App = (function () {
           loserCampName: h.loserCampName,
           attackerCount: h.attackerCount,
           defenderCount: h.defenderCount,
+          moraleA: h.moraleA,
+          moraleD: h.moraleD,
+          aCampMemberCount: h.aCampMemberCount,
+          dCampMemberCount: h.dCampMemberCount,
           endedAt: h.endedAt,
           isMyWin: isWin,
         });

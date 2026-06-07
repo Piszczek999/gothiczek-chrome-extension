@@ -112,6 +112,5 @@ Ext.bag = {
     } catch (e) {
       App.showNotification("Błąd połączenia", "error");
     }
-    onSectionChange("bag");
   },
 };

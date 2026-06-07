@@ -13,6 +13,7 @@ Ext.init = async function () {
   Ext.gold.init();
   Ext.timers.init();
   Ext.automation.init();
+  Ext.shop.init();
 };
 
 Ext.setFakeAudio = function () {
