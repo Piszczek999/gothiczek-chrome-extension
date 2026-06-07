@@ -32,12 +32,12 @@
         "scripts/helper.js",
         "scripts/systems/hunt.js",
         "scripts/systems/bag.js",
-        "scripts/systems/totalGold.js",
+        "scripts/systems/gold.js",
         "scripts/systems/timers.js",
         "scripts/systems/automation.js",
         "scripts/systems/shop.js",
-        "scripts/systems/arenaStateRewards.js",
-        "scripts/hooks.js"
+        "scripts/systems/arenaRewards.js",
+        "scripts/loader.js"
       ],
       "run_at": "document_end",
       "world": "MAIN"

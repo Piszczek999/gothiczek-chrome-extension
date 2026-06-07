@@ -703,6 +703,7 @@ const App = (function () {
       const data = await res.json();
       App.state.character = data.character || data;
       App.fixServerTimestamps(App.state.character);
+      App._applyExpeditionVisibility(!!App.state.character.expeditionVisible);
       if (data.offlineEvents && data.offlineEvents.length > 0) {
         App.showOfflineSummary(data.offlineEvents);
       }
@@ -1144,6 +1145,24 @@ const App = (function () {
       App.state.socket.on("world_history", App.onWorldHistory);
       App.state.socket.on("brew_complete", App.onBrewComplete);
       App.state.socket.on("effect_expired", App.onEffectExpired);
+      App.state.socket.on(
+        "expedition_group_update",
+        App._handleExpeditionGroupUpdate,
+      );
+      App.state.socket.on("expedition_started", App._handleExpeditionStarted);
+      App.state.socket.on("expedition_phase", App._handleExpeditionPhase);
+      App.state.socket.on("expedition_finished", App._handleExpeditionFinished);
+      App.state.socket.on("expedition_kicked", App._handleExpeditionKicked);
+      App.state.socket.on("expedition_sync", App._handleExpeditionSync);
+      App.state.socket.on(
+        "expedition_groups_update",
+        App._handleExpeditionGroupsUpdate,
+      );
+      App.state.socket.on("feature_visibility", App._handleFeatureVisibility);
+      App.state.socket.on(
+        "feature_visibility_personal",
+        App._handleFeatureVisibility,
+      );
       App.state.socket.on("force_logout", function (data) {
         if (!data.silent)
           App.showNotification(
@@ -1227,21 +1246,30 @@ const App = (function () {
         location.reload();
       });
       App.state.socket.on("camp_update", function () {
-        if (App.state.currentSection === "camp") {
-          App.renderCamp();
-        } else {
-          App._prefetchCampState();
-        }
+        if (App.state._campUpdateTimer)
+          clearTimeout(App.state._campUpdateTimer);
+        App.state._campUpdateTimer = setTimeout(function () {
+          App.state._campUpdateTimer = null;
+          if (App.state.currentSection === "camp") {
+            App.renderCamp();
+          } else {
+            App._prefetchCampState();
+          }
+        }, 1200);
       });
       App.state.socket.on("war_update", function () {
-        if (
-          App.state.currentSection === "camp" &&
-          App.state.campTab === "war"
-        ) {
-          App._fetchAndRenderWarTab();
-        } else if (App.state.myCampId) {
-          App._fetchWarStateForAlert();
-        }
+        if (App.state._warUpdateTimer) clearTimeout(App.state._warUpdateTimer);
+        App.state._warUpdateTimer = setTimeout(function () {
+          App.state._warUpdateTimer = null;
+          if (
+            App.state.currentSection === "camp" &&
+            App.state.campTab === "war"
+          ) {
+            App._fetchAndRenderWarTab();
+          } else if (App.state.myCampId) {
+            App._fetchWarStateForAlert();
+          }
+        }, 1000);
       });
       App.state.socket.on("war_declaration", function (data) {
         App.showNotification(
@@ -1249,14 +1277,18 @@ const App = (function () {
             " wypowiedział wam wojnę! Zbierzcie siły!",
           "error",
         );
-        if (
-          App.state.currentSection === "camp" &&
-          App.state.campTab === "war"
-        ) {
-          App._fetchAndRenderWarTab();
-        } else if (App.state.myCampId) {
-          App._fetchWarStateForAlert();
-        }
+        if (App.state._warUpdateTimer) clearTimeout(App.state._warUpdateTimer);
+        App.state._warUpdateTimer = setTimeout(function () {
+          App.state._warUpdateTimer = null;
+          if (
+            App.state.currentSection === "camp" &&
+            App.state.campTab === "war"
+          ) {
+            App._fetchAndRenderWarTab();
+          } else if (App.state.myCampId) {
+            App._fetchWarStateForAlert();
+          }
+        }, 1000);
       });
       App.state.socket.on("war_reward", function (data) {
         App.state.lastBattleResult = data;
@@ -1995,6 +2027,10 @@ const App = (function () {
         pill.style.display = "";
         if (actIcon) actIcon.textContent = "⛏";
         if (actText) actText.textContent = "Kopalnia";
+      } else if (char.inExpedition) {
+        pill.style.display = "";
+        if (actIcon) actIcon.textContent = "🗺";
+        if (actText) actText.textContent = "Wyprawa";
       } else {
         pill.style.display = "none";
       }
@@ -2069,6 +2105,12 @@ const App = (function () {
   };
 
   App.showSection = function (name) {
+    if (
+      name === "expedition" &&
+      App.state.character &&
+      !App.state.character.expeditionVisible
+    )
+      return;
     if (App.state.currentSection === "prison" && name !== "prison") {
       if (App.state.socket) App.state.socket.emit("prison_leave");
     }
@@ -2083,6 +2125,7 @@ const App = (function () {
     [
       "hunt",
       "guard",
+      "expedition",
       "quests",
       "shop",
       "hazard",
@@ -2122,6 +2165,7 @@ const App = (function () {
       var _qBtn2 = document.getElementById("nav-quests");
       if (_qBtn2) _qBtn2.classList.remove("ticket-unread");
     }
+    if (name === "expedition") App.renderExpedition();
     if (name === "shop") App.renderShop();
     if (name === "farm") App.renderFarm();
     if (name === "foraging") App.renderForagingView();
@@ -3544,6 +3588,1118 @@ const App = (function () {
     }
   };
 
+  App.EXPEDITION_DEFS = [
+    {
+      id: 1,
+      name: "Kanały pod miastem",
+      icon: "🕳",
+      requiredLevel: 5,
+      enemies: [
+        "Szczur",
+        "Kretoszczur",
+        "Goblin",
+        "Goblin Wojownik",
+        "Krwiopijca",
+      ],
+      boss: "Matka Kretoszczurów",
+      rareItems: ["Sztylet"],
+      guaranteedMedal: false,
+    },
+    {
+      id: 2,
+      name: "Opuszczona kopalnia",
+      icon: "⛏",
+      requiredLevel: 10,
+      enemies: ["Kretoszczur", "Ścierwojad", "Goblin", "Krwiopijca", "Pełzacz"],
+      boss: "Gigantyczny Pełzacz",
+      rareItems: ["Lekka zbroja najemnika"],
+      guaranteedMedal: false,
+    },
+    {
+      id: 3,
+      name: "Stara wieża",
+      icon: "🗼",
+      requiredLevel: 20,
+      enemies: [
+        "Szkielet",
+        "Zombie",
+        "Szkielet Wojownik",
+        "Upiór",
+        "Szkielet Mag",
+      ],
+      boss: "Uczeń Nekromanty",
+      rareItems: ["Rapier"],
+      guaranteedMedal: false,
+    },
+    {
+      id: 4,
+      name: "Opuszczona kopalnia pełzaczy",
+      icon: "🐛",
+      requiredLevel: 50,
+      enemies: [
+        "Pełzacz",
+        "Pełzacz Wojownik",
+        "Krwiopijca",
+        "Elitarny Pełzacz",
+        "Strażnik Gniazda",
+      ],
+      boss: "Królowa Pełzaczy",
+      rareItems: ["Średnia zbroja strażnika"],
+      guaranteedMedal: false,
+    },
+    {
+      id: 5,
+      name: "Obóz bandytów",
+      icon: "🔥",
+      requiredLevel: 70,
+      enemies: [
+        "Bandyta",
+        "Kusznik Bandytów",
+        "Najemnik",
+        "Elitarny Bandyta",
+        "Dowódca Bandytów",
+      ],
+      boss: "Herszt Bandytów",
+      rareItems: ["Miecz najemnika"],
+      guaranteedMedal: false,
+    },
+    {
+      id: 6,
+      name: "Głębokie ruiny",
+      icon: "🏚",
+      requiredLevel: 90,
+      enemies: [
+        "Warg",
+        "Ork Wojownik",
+        "Ork Elita",
+        "Szaman Orków",
+        "Ork Barbarzyńca",
+      ],
+      boss: "Wódz Orków",
+      rareItems: ["Ciężka zbroja najemnika"],
+      guaranteedMedal: true,
+    },
+    {
+      id: 7,
+      name: "Zamarznięte tunele",
+      icon: "❄",
+      requiredLevel: 120,
+      enemies: ["Warg", "Lodowy Golem", "Demon", "Lodowy Wilk", "Harpia"],
+      boss: "Pradawny Lodowy Golem",
+      rareItems: ["Gniew Innosa"],
+      guaranteedMedal: true,
+    },
+    {
+      id: 8,
+      name: "Wiekowa świątynia",
+      icon: "⛩",
+      requiredLevel: 140,
+      enemies: [
+        "Kamienny Strażnik",
+        "Kamienny Wojownik",
+        "Ożywiona Statua",
+        "Zombie",
+        "Kamienny Elitarny Strażnik",
+      ],
+      boss: "Kamienny Tytan",
+      rareItems: ["Miecz Khorinis"],
+      guaranteedMedal: true,
+    },
+    {
+      id: 9,
+      name: "Smocze pieczary",
+      icon: "🐉",
+      requiredLevel: 160,
+      enemies: [
+        "Ork Elita",
+        "Czarny Ork",
+        "Smoczy Strażnik",
+        "Ożywiony Smokobójca",
+        "Strażnik Jaj",
+      ],
+      boss: "Smok",
+      rareItems: ["Zbroja Khorinis"],
+      guaranteedMedal: true,
+    },
+    {
+      id: 10,
+      name: "Główna sala świątynna",
+      icon: "☠",
+      requiredLevel: 180,
+      enemies: [
+        "Demoniczny Szkielet",
+        "Spaczony Guru",
+        "Arcydemon",
+        "Strażnik Świątyni",
+        "Opętany Sługa",
+      ],
+      boss: "Avatar Śniącego",
+      rareItems: ["Topór Egzekutora"],
+      guaranteedMedal: true,
+    },
+  ];
+
+  App._expeditionState = {
+    group: null,
+    expedition: null,
+    expeditionsLeft: undefined,
+  };
+  App._expeditionCountdownInterval = null;
+  App._expCombatLog = [];
+  App._expCombatLogTimeout = null;
+
+  App._normalizeExpedition = function (exp) {
+    if (exp && exp.nextPhaseRemainingMs != null)
+      exp._localNextPhaseAt = Date.now() + exp.nextPhaseRemainingMs;
+    return exp;
+  };
+
+  App._expRepaintCombatLog = function () {
+    const el = document.getElementById("exp-combat-log");
+    if (!el) return;
+    el.innerHTML = App._expCombatLog
+      .slice(-6)
+      .map(function (l) {
+        return (
+          '<div class="exp-cl' +
+          (l.c ? " " + l.c : "") +
+          '">' +
+          esc(l.t) +
+          "</div>"
+        );
+      })
+      .join("");
+  };
+
+  App._expCombatLogAdd = function (text, cls) {
+    App._expCombatLog.push({ t: text, c: cls || "" });
+    if (App._expCombatLog.length > 40) App._expCombatLog.shift();
+    App._expRepaintCombatLog();
+  };
+
+  App._expCombatLogStop = function () {
+    if (App._expCombatLogTimeout) {
+      clearTimeout(App._expCombatLogTimeout);
+      App._expCombatLogTimeout = null;
+    }
+  };
+
+  App._expCombatLogStart = function () {
+    App._expCombatLogStop();
+    (function tick() {
+      const exp = App._expeditionState.expedition;
+      if (!exp || exp.finished) return;
+      const members = Object.values(exp.memberNames || {});
+      if (!members.length) {
+        App._expCombatLogTimeout = setTimeout(tick, 1500);
+        return;
+      }
+      const all = exp.allEnemies || [];
+      const enemy = all[exp.phase] || all[all.length - 1] || "Potwór";
+      const boss = !!exp.isBoss;
+      const p1 = members[Math.floor(Math.random() * members.length)];
+      const p2 = members[Math.floor(Math.random() * members.length)];
+      const dmg = 15 + Math.floor(Math.random() * 120);
+      const crit = 80 + Math.floor(Math.random() * 200);
+      const pool = boss
+        ? [
+            [p1 + " atakuje " + enemy + " z całej siły!", "exp-cl-hit"],
+            [p1 + " zadaje " + dmg + " obrażeń " + enemy + "!", ""],
+            [enemy + " wali pięścią w ziemię — drużyna trzyma pozycję!", ""],
+            [p1 + " trafia w słaby punkt " + enemy + "!", "exp-cl-hit"],
+            ["Krytyk! " + p1 + " zadaje " + crit + " obrażeń!", "exp-cl-hit"],
+            [enemy + " ryczy z wściekłości!", ""],
+            [p1 + " i " + p2 + " atakują jednocześnie!", "exp-cl-hit"],
+            [enemy + " odpala niszczycielski atak!", ""],
+            [p1 + " blokuje cios " + enemy + "!", ""],
+            ["Drużyna skupia całą siłę na " + enemy + "!", "exp-cl-hit"],
+            [enemy + " jest poważnie ranny, lecz walczy dalej!", ""],
+            [p1 + " szarżuje na " + enemy + "!", "exp-cl-hit"],
+            [
+              "Wspólny atak! Drużyna zadaje " + (dmg + crit) + " obrażeń!",
+              "exp-cl-hit",
+            ],
+            [enemy + " korzysta z magicznej tarczy!", ""],
+            [p1 + " ogłusza " + enemy + " potężnym ciosem!", "exp-cl-hit"],
+            [enemy + " wzywa swoją mroczną moc!", ""],
+          ]
+        : [
+            [p1 + " atakuje " + enemy + "!", "exp-cl-hit"],
+            [p1 + " zadaje " + dmg + " obrażeń " + enemy + "!", ""],
+            [enemy + " uchyla się przed ciosem " + p1 + "!", ""],
+            [p1 + " wykonuje serię szybkich ciosów!", "exp-cl-hit"],
+            [enemy + " kontratakuje — " + p1 + " unika!", ""],
+            [p1 + " trafia " + enemy + " w słaby punkt!", "exp-cl-hit"],
+            [p1 + " i " + p2 + " otaczają " + enemy + "!", "exp-cl-hit"],
+            [enemy + " próbuje uciec — drużyna blokuje drogę!", ""],
+            [p1 + " zadaje cios w głowę " + enemy + "!", "exp-cl-hit"],
+            [enemy + " jest zdezorientowany!", ""],
+            [p1 + " szarżuje na " + enemy + "!", "exp-cl-hit"],
+            ["Drużyna naciera na " + enemy + "!", ""],
+            [p1 + " ogłusza " + enemy + " mocnym uderzeniem!", "exp-cl-hit"],
+            [enemy + " wyje z bólu!", ""],
+            [
+              p1 + " zadaje " + crit + " obrażeń krytycznym ciosem!",
+              "exp-cl-hit",
+            ],
+            [enemy + " desperacko atakuje " + p1 + "!", ""],
+          ];
+      const m = pool[Math.floor(Math.random() * pool.length)];
+      App._expCombatLogAdd(m[0], m[1]);
+      App._expCombatLogTimeout = setTimeout(tick, 1100 + Math.random() * 1600);
+    })();
+  };
+
+  App.tryShowExpedition = function () {
+    const char = App.state.character;
+    if (!char || char.inExpedition || char.activeGroupId) {
+      App.showSection("expedition");
+      return;
+    }
+    const active = [];
+    if (char.activity) {
+      if (char.activity.type === "hunting")
+        active.push({ icon: "🏹", name: "Polowanie" });
+      if (char.activity.type === "guard")
+        active.push({ icon: "🛡", name: "Warta" });
+      if (char.activity.type === "foraging")
+        active.push({ icon: "🍃", name: "Zbieranie ziół" });
+      if (char.activity.type === "brewing")
+        active.push({ icon: "⚗", name: "Warzenie mikstury" });
+      if (char.activity.type === "mining")
+        active.push({ icon: "⛏", name: "Praca w kopalni" });
+    }
+    if (char.arenaState && char.arenaState.active)
+      active.push({ icon: "⚔", name: "Arena" });
+    if (!active.length) {
+      App.showSection("expedition");
+      return;
+    }
+    App._showExpeditionConfirmModal(active);
+  };
+
+  App._showExpeditionConfirmModal = function (active) {
+    const old = document.getElementById("exp-confirm-overlay");
+    if (old) old.remove();
+    let list = active
+      .map(function (a) {
+        return "<li>" + a.icon + " " + esc(a.name) + "</li>";
+      })
+      .join("");
+    let html =
+      '<div id="exp-confirm-overlay" class="exp-confirm-overlay" onclick="if(event.target===this)App._closeExpeditionConfirmModal()">';
+    html += '<div class="exp-confirm-modal">';
+    html += '<div class="exp-confirm-icon">🗺</div>';
+    html += '<div class="exp-confirm-title">Wyruszenie na wyprawę</div>';
+    html +=
+      '<div class="exp-confirm-desc">Dołączenie do wyprawy przerwie następujące aktywne działania:</div>';
+    html += '<ul class="exp-confirm-list">' + list + "</ul>";
+    html +=
+      '<div class="exp-confirm-note">Podczas aktywnej wyprawy nie można prowadzić żadnych innych działań.</div>';
+    html += '<div class="exp-confirm-buttons">';
+    html +=
+      '<button class="btn btn-secondary" onclick="App._closeExpeditionConfirmModal()">Anuluj</button>';
+    html +=
+      '<button class="btn btn-primary" onclick="App._confirmExpedition()">Tak, wyruszam</button>';
+    html += "</div></div></div>";
+    document.body.insertAdjacentHTML("beforeend", html);
+  };
+
+  App._closeExpeditionConfirmModal = function () {
+    const el = document.getElementById("exp-confirm-overlay");
+    if (el) el.remove();
+  };
+
+  App._confirmExpedition = async function () {
+    App._closeExpeditionConfirmModal();
+    const token = localStorage.getItem("mg_token");
+    try {
+      await fetch("/api/expedition/cancel-activities", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+    } catch (e) {}
+    if (App.state.character) {
+      App.state.character.activity = { type: null };
+      if (App.state.character.arenaState)
+        App.state.character.arenaState.active = false;
+    }
+    App.showSection("expedition");
+  };
+
+  App._applyExpeditionVisibility = function (visible) {
+    const btn = document.getElementById("nav-expedition");
+    if (btn) btn.style.display = visible ? "" : "none";
+    if (!visible && App.state.currentSection === "expedition") {
+      App.showSection("hunt");
+    }
+  };
+
+  App._handleFeatureVisibility = function (data) {
+    if (!data || data.feature !== "expedition") return;
+    if (App.state.character)
+      App.state.character.expeditionVisible = !!data.visible;
+    App._applyExpeditionVisibility(!!data.visible);
+  };
+
+  App._handleExpeditionGroupUpdate = function (data) {
+    if (data.group) App._expeditionState.group = data.group;
+    if (App.state.currentSection === "expedition") App._renderExpeditionFull();
+  };
+
+  App._handleExpeditionStarted = function (data) {
+    if (data.expedition)
+      App._expeditionState.expedition = App._normalizeExpedition(
+        data.expedition,
+      );
+    if (data.group) App._expeditionState.group = data.group;
+    App._expeditionState.expeditionsLeft = Math.max(
+      0,
+      App._getExpeditionsLeft() - 1,
+    );
+    App._expCombatLog = [];
+    const expName = data.expedition
+      ? data.expedition.expeditionName
+      : "wyprawa";
+    App._expCombatLogAdd('⚔ Wyprawa "' + expName + '" się rozpoczyna!', "");
+    App._expCombatLogStart();
+    if (App.state.character) {
+      App.state.character.inExpedition = true;
+      App.updateCharacterUI(App.state.character);
+    }
+    if (App.state.currentSection === "expedition") App._renderExpeditionFull();
+    else App.showNotification("Wyprawa się rozpoczęła!", "success");
+  };
+
+  App._handleExpeditionPhase = function (data) {
+    if (data.expedition)
+      App._expeditionState.expedition = App._normalizeExpedition(
+        data.expedition,
+      );
+    const exp = App._expeditionState.expedition;
+    const defeatedEnemy = data.defeatedEnemy || "?";
+    const members = exp ? Object.values(exp.memberNames || {}) : [];
+    const killer = members.length
+      ? members[Math.floor(Math.random() * members.length)]
+      : "Drużyna";
+    App._expCombatLogAdd(
+      "💀 " + killer + " zabija " + defeatedEnemy + "!",
+      "exp-cl-kill",
+    );
+    if (exp && exp.isBoss) {
+      const bossName = exp.allEnemies
+        ? exp.allEnemies[exp.allEnemies.length - 1]
+        : defeatedEnemy;
+      App._expCombatLogAdd(
+        "☠ Śmiałkowie stają naprzeciwko " + bossName + "!",
+        "exp-cl-boss",
+      );
+    }
+    if (App.state.currentSection === "expedition")
+      App._renderExpeditionPhaseUpdate(defeatedEnemy);
+    else App.showNotification("Pokonano: " + defeatedEnemy, "info");
+  };
+
+  App._handleExpeditionFinished = function (data) {
+    App._expCombatLogStop();
+    App._expCombatLogAdd(
+      "🏆 Wyprawa zakończona! Drużyna triumfuje!",
+      "exp-cl-boss",
+    );
+    App._expeditionState.expedition = null;
+    App._expeditionState.group = null;
+    if (App.state.character) {
+      App.state.character.inExpedition = false;
+      App.state.character.activeGroupId = null;
+      if (data.report) App.state.character.lastExpeditionReport = data.report;
+    }
+    if (App._expeditionCountdownInterval) {
+      clearInterval(App._expeditionCountdownInterval);
+      App._expeditionCountdownInterval = null;
+    }
+    if (App.state.currentSection === "expedition") {
+      App._renderExpeditionReport(data.report, data.rewards);
+    } else {
+      if (App.state.character) App.updateCharacterUI(App.state.character);
+      App.showNotification("Wyprawa zakończona! Sprawdź nagrody.", "levelup");
+    }
+  };
+
+  App._handleExpeditionKicked = function () {
+    App._expeditionState.group = null;
+    App._expeditionState.expedition = null;
+    if (App.state.character) {
+      App.state.character.activeGroupId = null;
+      App.updateCharacterUI(App.state.character);
+    }
+    App.showNotification("Zostałeś wyrzucony z grupy", "error");
+    if (App.state.currentSection === "expedition") App._renderExpeditionFull();
+  };
+
+  App._handleExpeditionSync = function (data) {
+    if (data.group) App._expeditionState.group = data.group;
+    if (data.expedition)
+      App._expeditionState.expedition = App._normalizeExpedition(
+        data.expedition,
+      );
+    if (
+      App._expeditionState.expedition &&
+      !App._expeditionState.expedition.finished &&
+      !App._expCombatLogTimeout
+    ) {
+      App._expCombatLogStart();
+    }
+    if (App.state.currentSection === "expedition") App._renderExpeditionFull();
+  };
+
+  App._handleExpeditionGroupsUpdate = function (data) {
+    if (App.state.currentSection === "expedition")
+      App._refreshGroupList(data.groups || []);
+  };
+
+  App.renderExpedition = async function () {
+    const container = document.getElementById("expedition-container");
+    if (!container) return;
+    const char = App.state.character;
+    if (!char) {
+      container.innerHTML =
+        '<div style="color:var(--text3)">Załaduj postać...</div>';
+      return;
+    }
+
+    container.innerHTML =
+      '<div style="color:var(--text3);font-size:0.85rem;padding:20px 0">Ładowanie...</div>';
+
+    try {
+      const token = localStorage.getItem("mg_token");
+      const res = await fetch("/api/expedition/state", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        App._expeditionState.group = data.group;
+        App._expeditionState.expedition = App._normalizeExpedition(
+          data.expedition,
+        );
+        App._expeditionState.expeditionsLeft = data.expeditionsLeft;
+        App._expeditionState.waitingGroups = data.groups || [];
+      }
+    } catch (e) {}
+
+    App._renderExpeditionFull();
+  };
+
+  App._getExpeditionsLeft = function () {
+    const char = App.state.character;
+    if (!char) return 10;
+    if (App._expeditionState.expeditionsLeft !== undefined)
+      return App._expeditionState.expeditionsLeft;
+    const todayPL = new Date().toLocaleDateString("sv-SE", {
+      timeZone: "Europe/Warsaw",
+    });
+    if ((char.lastExpeditionDate || "") !== todayPL) return 10;
+    return Math.max(0, 10 - (char.expeditionsToday || 0));
+  };
+
+  App._renderExpeditionFull = function () {
+    const container = document.getElementById("expedition-container");
+    if (!container) return;
+    const char = App.state.character;
+    if (!char) return;
+
+    const left = App._getExpeditionsLeft();
+    const st = App._expeditionState;
+
+    let html = "";
+
+    html += '<div class="exp-daily-bar">';
+    html +=
+      '<span class="exp-daily-label">Wyprawy dziś: <strong>' +
+      (10 - left) +
+      "/10</strong></span>";
+    if (left > 0) {
+      html +=
+        '<span class="exp-daily-left" style="color:var(--green)">Pozostało: <strong>' +
+        left +
+        "</strong></span>";
+    } else {
+      html +=
+        '<span class="exp-daily-left" style="color:var(--red)">Limit wyczerpany — reset o północy</span>';
+    }
+    html += "</div>";
+
+    if (st.expedition && !st.expedition.finished) {
+      html += App._buildActiveExpeditionHTML(st.expedition);
+    } else if (st.group) {
+      html += App._buildGroupLobbyHTML(st.group);
+    } else {
+      html += App._buildExpeditionPickerHTML(left);
+      html += App._buildWaitingGroupsHTML(st.waitingGroups || []);
+    }
+
+    if (char.lastExpeditionReport) {
+      html += App._buildLastReportHTML(char.lastExpeditionReport);
+    }
+
+    container.innerHTML = html;
+
+    if (st.expedition && !st.expedition.finished) {
+      App._startExpeditionCountdown(st.expedition);
+      App._expRepaintCombatLog();
+      if (!App._expCombatLogTimeout) App._expCombatLogStart();
+    }
+  };
+
+  App._buildExpeditionPickerHTML = function (expeditionsLeft) {
+    const char = App.state.character;
+    const level = char ? char.level || 1 : 1;
+    let html = '<div class="exp-picker">';
+    html += '<div class="exp-picker-title">Wybierz wyprawę</div>';
+    html += '<div class="exp-cards-grid">';
+    for (const def of App.EXPEDITION_DEFS) {
+      const locked = level < def.requiredLevel;
+      html +=
+        '<div class="exp-card' + (locked ? " exp-card-locked" : "") + '">';
+      html += '<div class="exp-card-icon">' + def.icon + "</div>";
+      html += '<div class="exp-card-name">' + def.name + "</div>";
+      html +=
+        '<div class="exp-card-req">Poz. ' +
+        def.requiredLevel +
+        (def.guaranteedMedal ? " · 🏅 gwarantowany" : "") +
+        "</div>";
+      html +=
+        '<div class="exp-card-enemies"><span style="color:var(--text3);font-size:0.75rem">Przeciwnicy: </span>' +
+        def.enemies.join(", ") +
+        "</div>";
+      html +=
+        '<div class="exp-card-boss"><span style="color:var(--red);font-size:0.75rem">Boss: </span><strong>' +
+        def.boss +
+        "</strong></div>";
+      html +=
+        '<div class="exp-card-rare"><span style="font-size:0.75rem;color:var(--text2)">✦ Nagroda: </span><span style="font-size:0.75rem;color:var(--text3)">Prastare zwoje, mikstury, bryłki, złoto, doświadczenie</span></div>';
+      html +=
+        '<div class="exp-card-rare"><span style="font-size:0.75rem;color:var(--gold2)">✦ Rzadka nagroda: </span>' +
+        def.rareItems.join(", ") +
+        "</div>";
+      if (!locked && expeditionsLeft > 0) {
+        html +=
+          '<button class="btn btn-sm btn-primary exp-create-btn" onclick="App.createExpeditionGroup(' +
+          def.id +
+          ')">Stwórz grupę</button>';
+      } else if (locked) {
+        html +=
+          '<button class="btn btn-sm btn-secondary" disabled>Wymagany poz. ' +
+          def.requiredLevel +
+          "</button>";
+      } else {
+        html +=
+          '<button class="btn btn-sm btn-secondary" disabled>Limit wyczerpany</button>';
+      }
+      html += "</div>";
+    }
+    html += "</div></div>";
+    return html;
+  };
+
+  App._buildWaitingGroupsHTML = function (groups) {
+    const char = App.state.character;
+    const level = char ? char.level || 1 : 1;
+    const expeditionsLeft = App._getExpeditionsLeft();
+    let html = '<div class="exp-open-groups">';
+    html += '<div class="exp-section-title">Dołącz do istniejącej grupy</div>';
+    const visible = (groups || []).filter(function (g) {
+      return g.memberIds.length < 3;
+    });
+    if (!visible.length) {
+      html +=
+        '<div style="color:var(--text3);font-size:0.83rem;padding:8px 0">Brak otwartych grup. Stwórz własną powyżej.</div>';
+    } else {
+      html += '<div class="exp-group-list">';
+      for (const g of visible) {
+        const canJoin = level >= (g.requiredLevel || 0) && expeditionsLeft > 0;
+        const bannedHere = (g.bannedUsers || []).some(function (b) {
+          return char && b.userId === char.userId;
+        });
+        html += '<div class="exp-group-row">';
+        html +=
+          '<span class="exp-group-icon">' +
+          (g.expeditionIcon || "🗺") +
+          "</span>";
+        const leaderName =
+          g.memberNames && g.leaderId ? g.memberNames[g.leaderId] || "?" : "?";
+        html += '<div class="exp-group-info">';
+        html +=
+          '<div class="exp-group-name">' + esc(g.expeditionName) + "</div>";
+        html +=
+          '<div class="exp-group-members">' +
+          g.memberIds.length +
+          "/3 graczy · Poz. " +
+          (g.requiredLevel || "?") +
+          ' · <span style="color:var(--text2)">Lider: ' +
+          esc(leaderName) +
+          "</span></div>";
+        html += "</div>";
+        if (bannedHere) {
+          html +=
+            '<span style="font-size:0.78rem;color:var(--red)">Wyrzucony</span>';
+        } else if (!canJoin) {
+          html +=
+            '<button class="btn btn-sm btn-secondary" disabled>' +
+            (level < (g.requiredLevel || 0) ? "Zbyt niski poziom" : "Limit") +
+            "</button>";
+        } else {
+          html +=
+            '<button class="btn btn-sm btn-primary" onclick="App.joinExpeditionGroup(\'' +
+            g.id +
+            "')\">Dołącz</button>";
+        }
+        html += "</div>";
+      }
+      html += "</div>";
+    }
+    html += "</div>";
+    return html;
+  };
+
+  App._buildGroupLobbyHTML = function (group) {
+    const char = App.state.character;
+    const isLeader = char && group.leaderId === char.userId;
+    const def = App.EXPEDITION_DEFS.find(function (d) {
+      return d.id === group.expeditionId;
+    });
+    const memberIds = group.memberIds || [];
+    const isFull = memberIds.length >= 3;
+
+    let html = '<div class="exp-group-lobby">';
+    html +=
+      '<div class="exp-lobby-header"><span class="exp-lobby-icon">' +
+      (def ? def.icon : "🗺") +
+      "</span>";
+    html +=
+      '<div><div class="exp-lobby-title">' +
+      esc(group.expeditionName) +
+      "</div>";
+    html +=
+      '<div style="font-size:0.8rem;color:var(--text3)">Lobby grupy · ' +
+      memberIds.length +
+      "/3 graczy</div></div></div>";
+
+    html += '<div class="exp-lobby-members">';
+    for (let i = 0; i < 3; i++) {
+      const memberId = memberIds[i];
+      if (memberId) {
+        const memberName = (group.memberNames || {})[memberId] || memberId;
+        const isThisLeader = memberId === group.leaderId;
+        html += '<div class="exp-lobby-member exp-lobby-member-filled">';
+        html +=
+          "<span>" +
+          esc(memberName) +
+          (isThisLeader ? ' <span class="exp-leader-badge">Lider</span>' : "") +
+          "</span>";
+        if (isLeader && memberId !== char.userId) {
+          html +=
+            '<button class="btn btn-sm btn-danger exp-kick-btn" onclick="App.kickExpeditionMember(\'' +
+            memberId +
+            "')\">Wyrzuć</button>";
+        }
+        html += "</div>";
+      } else {
+        html +=
+          '<div class="exp-lobby-member exp-lobby-member-empty">Oczekuje na gracza...</div>';
+      }
+    }
+    html += "</div>";
+
+    html += '<div class="exp-lobby-actions">';
+    if (isLeader && isFull) {
+      html +=
+        '<button class="btn btn-primary exp-start-btn" onclick="App.startExpedition()">⚔ Rozpocznij wyprawę</button>';
+    } else if (isLeader && !isFull) {
+      html +=
+        '<button class="btn btn-secondary" disabled>Czekaj na ' +
+        (3 - memberIds.length) +
+        " graczy...</button>";
+    } else {
+      html +=
+        '<div style="color:var(--text3);font-size:0.85rem">Czekaj na lidera...</div>';
+    }
+    html +=
+      '<button class="btn btn-sm btn-secondary" onclick="App.leaveExpeditionGroup()" style="margin-left:8px">Opuść grupę</button>';
+    html += "</div>";
+    html += "</div>";
+    return html;
+  };
+
+  App._buildActiveExpeditionHTML = function (exp) {
+    const def = App.EXPEDITION_DEFS.find(function (d) {
+      return d.id === exp.expeditionId;
+    });
+    const allEnemies =
+      exp.allEnemies || (def ? [...def.enemies, def.boss] : []);
+    const char = App.state.character;
+
+    let html = '<div class="exp-active">';
+    html += '<div class="exp-active-header">';
+    html +=
+      '<span class="exp-active-icon">' +
+      (exp.expeditionIcon || (def ? def.icon : "🗺")) +
+      "</span>";
+    html += "<div>";
+    html +=
+      '<div class="exp-active-title">' + esc(exp.expeditionName) + "</div>";
+    html +=
+      '<div class="exp-active-sub">Faza ' +
+      exp.phase +
+      "/" +
+      exp.totalPhases +
+      "</div>";
+    html += "</div></div>";
+
+    html +=
+      '<div class="exp-progress-bar-wrap"><div class="exp-progress-bar" style="width:' +
+      Math.round((exp.phase / exp.totalPhases) * 100) +
+      '%"></div></div>';
+
+    html += '<div class="exp-timeline">';
+    for (let i = 0; i < allEnemies.length; i++) {
+      const isDone = i < exp.phase;
+      const isCurrent = i === exp.phase;
+      const isBossPhase = i === allEnemies.length - 1;
+      html +=
+        '<div class="exp-tl-item' +
+        (isDone
+          ? " exp-tl-done"
+          : isCurrent
+            ? " exp-tl-current"
+            : " exp-tl-pending") +
+        '">';
+      html +=
+        '<div class="exp-tl-dot">' +
+        (isDone ? "✓" : isBossPhase ? "💀" : "⚔") +
+        "</div>";
+      html +=
+        '<div class="exp-tl-name"' +
+        (isBossPhase ? ' style="color:var(--red);font-weight:600"' : "") +
+        ">" +
+        esc(allEnemies[i]) +
+        (isBossPhase ? " (Boss)" : "") +
+        "</div>";
+      html += "</div>";
+    }
+    html += "</div>";
+
+    if (exp.nextPhaseAt) {
+      html +=
+        '<div class="exp-countdown-row">Następna walka za: <strong id="exp-countdown">...</strong></div>';
+    }
+
+    html += '<div class="exp-rewards-preview">';
+    html +=
+      '<div class="exp-rp-title">Oczekiwane nagrody (po ukończeniu)</div>';
+    const level = char ? char.level || 1 : 1;
+    const gold = level * (def ? def.goldMultiplier || 40 : 40);
+    const xp = level * (def ? def.expMultiplier || 15 : 15);
+    html +=
+      '<div class="exp-rp-row"><span>💰 Złoto:</span> <strong>' +
+      gold.toLocaleString("pl") +
+      "</strong></div>";
+    html +=
+      '<div class="exp-rp-row"><span>✨ Doświadczenie:</span> <strong>' +
+      xp.toLocaleString("pl") +
+      "</strong></div>";
+    if (def && def.guaranteedMedal)
+      html +=
+        '<div class="exp-rp-row"><span>🏅 Medal Bitewny:</span> <strong>1x (gwarantowany)</strong></div>';
+    html +=
+      '<div class="exp-rp-row"><span style="color:var(--text2)">✦ Nagroda:</span> <span style="color:var(--text3)">Prastare zwoje (50%), mikstury, bryłki</span></div>';
+    if (def)
+      html +=
+        '<div class="exp-rp-row"><span style="color:var(--gold2)">✦ Rzadka nagroda (5%):</span> <strong>' +
+        def.rareItems.join(", ") +
+        "</strong></div>";
+    html += "</div>";
+
+    html += '<div class="exp-members-row">';
+    for (const memberId of exp.members || []) {
+      const mName = (exp.memberNames || {})[memberId] || memberId;
+      html += '<span class="exp-member-chip">' + esc(mName) + "</span>";
+    }
+    html += "</div>";
+
+    html +=
+      '<div class="exp-combat-log"><div class="exp-combat-log-title">⚔ Dziennik walki</div><div class="exp-combat-log-lines" id="exp-combat-log"></div></div>';
+
+    html += "</div>";
+    return html;
+  };
+
+  App._startExpeditionCountdown = function (exp) {
+    if (App._expeditionCountdownInterval) {
+      clearInterval(App._expeditionCountdownInterval);
+      App._expeditionCountdownInterval = null;
+    }
+    if (!exp || (!exp._localNextPhaseAt && !exp.nextPhaseAt)) return;
+    function update() {
+      const el = document.getElementById("exp-countdown");
+      if (!el) {
+        clearInterval(App._expeditionCountdownInterval);
+        App._expeditionCountdownInterval = null;
+        return;
+      }
+      const deadline = exp._localNextPhaseAt || exp.nextPhaseAt;
+      const rem = Math.max(0, deadline - Date.now());
+      el.textContent = (rem / 1000).toFixed(1) + "s";
+      if (rem <= 0) {
+        clearInterval(App._expeditionCountdownInterval);
+        App._expeditionCountdownInterval = null;
+      }
+    }
+    update();
+    App._expeditionCountdownInterval = setInterval(update, 100);
+  };
+
+  App._renderExpeditionPhaseUpdate = function (defeatedEnemy) {
+    App._renderExpeditionFull();
+    App.showNotification("Pokonano: " + defeatedEnemy + "!", "success");
+  };
+
+  App._renderExpeditionReport = function (report, rewards) {
+    const container = document.getElementById("expedition-container");
+    if (!container) return;
+    if (App.state.character) App.state.character.lastExpeditionReport = report;
+    App._expeditionState.group = null;
+    App._expeditionState.expedition = null;
+
+    let html = '<div class="exp-report exp-report-new">';
+    html += '<div class="exp-report-header">🎉 Wyprawa ukończona!</div>';
+    if (report) {
+      html +=
+        '<div class="exp-report-name">' + esc(report.expeditionName) + "</div>";
+      html +=
+        '<div class="exp-report-meta">Uczestnicy: ' +
+        (report.memberCount || (report.members || []).length) +
+        " · Pokonano: " +
+        Math.max(0, (report.defeatedEnemies || []).length - 1) +
+        " przeciwników (+ boss)</div>";
+      html += '<div class="exp-report-rewards-grid">';
+      for (const m of report.members || []) {
+        const r = m.rewards || {};
+        html += '<div class="exp-report-member">';
+        html += '<div class="exp-report-member-name">' + esc(m.name) + "</div>";
+        html +=
+          '<div class="exp-rw-row">💰 <strong>' +
+          (r.gold || 0).toLocaleString("pl") +
+          "</strong> złota</div>";
+        html +=
+          '<div class="exp-rw-row">✨ <strong>' +
+          (r.exp || 0).toLocaleString("pl") +
+          "</strong> doświadczenia</div>";
+        if (r.levelUps > 0)
+          html +=
+            '<div class="exp-rw-row" style="color:var(--gold)">🆙 <strong>+' +
+            r.levelUps +
+            "</strong> poziom" +
+            (r.levelUps > 1 ? "y" : "") +
+            "</div>";
+        for (const item of r.items || []) {
+          if (item.rare) {
+            html +=
+              '<div class="exp-rw-row exp-rw-rare">✦ <strong>' +
+              esc(item.name) +
+              '</strong> <span class="exp-rare-badge">Rzadki!</span></div>';
+          } else {
+            html +=
+              '<div class="exp-rw-row">' +
+              (item.icon || "🏅") +
+              " <strong>" +
+              esc(item.name) +
+              "</strong></div>";
+          }
+        }
+        html += "</div>";
+      }
+      html += "</div>";
+    }
+    html +=
+      '<button class="btn btn-primary" onclick="App.renderExpedition()" style="margin-top:16px">Nowa wyprawa</button>';
+    html += "</div>";
+
+    container.innerHTML = html;
+    App.updateCharacterUI(App.state.character);
+  };
+
+  App._buildLastReportHTML = function (report) {
+    if (!report) return "";
+    const dateStr = report.completedAt
+      ? new Date(report.completedAt).toLocaleString("pl-PL")
+      : "—";
+    let html = '<details class="exp-last-report">';
+    html +=
+      '<summary class="exp-last-report-summary">📜 Ostatnia wyprawa — ' +
+      esc(report.expeditionName) +
+      ' <span style="color:var(--text3);font-size:0.78rem">(' +
+      dateStr +
+      ")</span></summary>";
+    html += '<div class="exp-last-report-body">';
+    html +=
+      '<div style="color:var(--text3);font-size:0.8rem;margin-bottom:8px">Uczestnicy: ' +
+      (report.memberCount || (report.members || []).length) +
+      " · Pokonani: " +
+      ((report.defeatedEnemies || []).join(", ") || "—") +
+      "</div>";
+    html += '<div class="exp-report-rewards-grid">';
+    for (const m of report.members || []) {
+      const r = m.rewards || {};
+      html += '<div class="exp-report-member">';
+      html += '<div class="exp-report-member-name">' + esc(m.name) + "</div>";
+      html +=
+        '<div class="exp-rw-row">💰 ' +
+        (r.gold || 0).toLocaleString("pl") +
+        " złota</div>";
+      html +=
+        '<div class="exp-rw-row">✨ ' +
+        (r.exp || 0).toLocaleString("pl") +
+        " exp</div>";
+      if (r.levelUps > 0)
+        html +=
+          '<div class="exp-rw-row" style="color:var(--gold)">🆙 +' +
+          r.levelUps +
+          " poziom" +
+          (r.levelUps > 1 ? "y" : "") +
+          "</div>";
+      for (const item of r.items || []) {
+        if (item.rare) {
+          html +=
+            '<div class="exp-rw-row exp-rw-rare">✦ ' +
+            esc(item.name) +
+            ' <span class="exp-rare-badge">Rzadki!</span></div>';
+        } else {
+          html +=
+            '<div class="exp-rw-row">' +
+            (item.icon || "🏅") +
+            " " +
+            esc(item.name) +
+            "</div>";
+        }
+      }
+      html += "</div>";
+    }
+    html += "</div></div></details>";
+    return html;
+  };
+
+  App._refreshGroupList = function (groups) {
+    const st = App._expeditionState;
+    st.waitingGroups = groups;
+    if (
+      !st.group &&
+      !st.expedition &&
+      App.state.currentSection === "expedition"
+    ) {
+      const listEl = document.querySelector(".exp-open-groups");
+      if (listEl) listEl.outerHTML = App._buildWaitingGroupsHTML(groups);
+    }
+  };
+
+  App.createExpeditionGroup = async function (expeditionId) {
+    const token = localStorage.getItem("mg_token");
+    try {
+      const res = await fetch("/api/expedition/create", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ expeditionId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App._expeditionState.group = data.group;
+      if (App.state.character)
+        App.state.character.activeGroupId = data.group.id;
+      App._renderExpeditionFull();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.joinExpeditionGroup = async function (groupId) {
+    const token = localStorage.getItem("mg_token");
+    try {
+      const res = await fetch("/api/expedition/join/" + groupId, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App._expeditionState.group = data.group;
+      if (App.state.character) App.state.character.activeGroupId = groupId;
+      App._renderExpeditionFull();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.leaveExpeditionGroup = async function () {
+    const token = localStorage.getItem("mg_token");
+    try {
+      const res = await fetch("/api/expedition/leave", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App._expeditionState.group = null;
+      if (App.state.character) App.state.character.activeGroupId = null;
+      App.renderExpedition();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.kickExpeditionMember = async function (targetUserId) {
+    const token = localStorage.getItem("mg_token");
+    try {
+      const res = await fetch("/api/expedition/kick/" + targetUserId, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.startExpedition = async function () {
+    const token = localStorage.getItem("mg_token");
+    try {
+      const res = await fetch("/api/expedition/start", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
   App.switchShopTab = function (section, tab) {
     if (section === "weapon") App.state.shopTabWeapon = tab;
     else if (section === "armor") App.state.shopTabArmor = tab;
@@ -3650,6 +4806,8 @@ const App = (function () {
         bar +=
           '<div style="font-size:0.78rem;color:var(--text3);margin-bottom:6px">Twoje medale bitewne: <strong style="color:var(--gold2)">' +
           medals +
+          '</strong> &nbsp;|&nbsp; Reputacja obozowa: <strong style="color:var(--text)">' +
+          rep +
           "</strong></div>";
       return bar;
     }
@@ -3744,13 +4902,16 @@ const App = (function () {
           }
 
           if (tab === "medal") {
+            var hasRep = rep >= (item.repRequired || 0);
             var hasGold = gold >= (item.medalGold || 0);
             var hasMedals = medals >= (item.medalCost || 0);
-            var canBuy = hasGold && hasMedals;
+            var canBuy = hasRep && hasGold && hasMedals;
             var spBase = Math.floor((item.medalGold || 0) * 0.4);
             var sp = neg ? Math.ceil(spBase * 1.05) : spBase;
             return (
-              '<div class="shop-item">' +
+              '<div class="shop-item' +
+              (!hasRep ? " shop-item-locked" : "") +
+              '">' +
               '<span class="shop-item-name">' +
               item.name +
               equippedLabel +
@@ -3765,6 +4926,11 @@ const App = (function () {
               '">' +
               (item.medalCost || 0) +
               " 🏅</span></span>" +
+              '<span class="shop-item-req" style="color:' +
+              (hasRep ? "var(--green)" : "var(--red)") +
+              '">Rep: ' +
+              (item.repRequired || 0) +
+              "</span>" +
               '<span class="shop-item-sell">(' +
               _fg(sp) +
               " zł)</span>" +
@@ -4190,6 +5356,7 @@ const App = (function () {
         const isPotion = !!(
           App.POTION_RECIPES && App.POTION_RECIPES[item.itemId]
         );
+        const isScroll = item.itemId === "prastary_zwoj";
         const isNoSell = NOSELL_IDS.has(item.itemId);
         const _wSellBase = wpn
           ? (() => {
@@ -4278,7 +5445,13 @@ const App = (function () {
               item.itemId +
               "')\">Użyj</button>"
             : "") +
-          (!isPotion && !isNoSell && sellP > 0
+          (isScroll && char.level < 50
+            ? '<button class="btn btn-xs btn-primary" onclick="App.useScroll()">Użyj</button>'
+            : "") +
+          (isScroll && char.level >= 50
+            ? '<span class="inv-scroll-nouse">Tylko poz. &lt;50</span>'
+            : "") +
+          (!isPotion && !isScroll && !isNoSell && sellP > 0
             ? '<input type="number" id="sq-' +
               safeId +
               '" value="1" min="1" max="' +
@@ -5142,6 +6315,10 @@ const App = (function () {
           "bog_zielarstwa",
         ],
       },
+      {
+        label: "🗺 Tytuły z wypraw",
+        ids: ["szabrownik", "odkrywca", "poszukiwacz_przygod", "niestrudzony"],
+      },
     ];
 
     var REQ_LABELS = {
@@ -5184,6 +6361,10 @@ const App = (function () {
       legendarny_zielarz: "Zbieractwo Poz. 9",
       bog_zielarstwa: "Zbieractwo Poz. 10",
       wspirajacy: "Nagroda za wsparcie serwera",
+      szabrownik: "15 ukończonych wypraw",
+      odkrywca: "30 ukończonych wypraw",
+      poszukiwacz_przygod: "60 ukończonych wypraw",
+      niestrudzony: "100 ukończonych wypraw",
     };
 
     function slotBar(slot, equippedId, cd) {
@@ -6581,6 +7762,26 @@ const App = (function () {
             " " +
             (_mn[ev.materialType] || ev.materialType) +
             " podczas nieobecności.";
+        } else if (ev.type === "expedition") {
+          icon = "🗺";
+          var expItems = (ev.items || [])
+            .map(function (i) {
+              return esc(i.name) + (i.rare ? " ★" : "");
+            })
+            .join(", ");
+          msg =
+            'Wyprawa "' +
+            esc(ev.expeditionName) +
+            '" ukończona! Nagrody: ' +
+            esc(ev.gold) +
+            " złota, " +
+            esc(ev.exp) +
+            " exp" +
+            (ev.levelUps > 0
+              ? ", +" + ev.levelUps + " poziom" + (ev.levelUps > 1 ? "y" : "")
+              : "") +
+            (expItems ? ", " + expItems : "") +
+            ".";
         } else if (ev.type === "arena") {
           icon = "🏟";
           var arenaRes =
@@ -8045,6 +9246,46 @@ const App = (function () {
     }
   };
 
+  App.useScroll = async function () {
+    const char = App.state.character;
+    if (!char) return;
+    if (char.level >= 50) {
+      App.showNotification(
+        "Tylko postacie poniżej poziomu 50 mogą używać Prastarego Zwoju",
+        "error",
+      );
+      return;
+    }
+    const token = localStorage.getItem("mg_token");
+    try {
+      const res = await fetch("/api/game/bag/use-scroll", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.state.character = data.character || App.state.character;
+      App.fixServerTimestamps(App.state.character);
+      App.updateCharacterUI(App.state.character);
+      App.renderBag();
+      if (data.levelUps > 0) {
+        App.showNotification(
+          "Prastary Zwój: +1000 doświadczenia! Awans na poziom " +
+            data.character.level +
+            "!",
+          "levelup",
+        );
+      } else {
+        App.showNotification("Prastary Zwój: +1000 doświadczenia!", "success");
+      }
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
   App.usePotion = async function (potionId) {
     var recipe = App.POTION_RECIPES[potionId];
     if (!recipe) return;
@@ -9309,6 +10550,7 @@ const App = (function () {
     var targetMaterialType = null;
     var autoActive = false;
     var startMiningSent = false;
+    var _visibilityBound = null;
 
     var VIRT_W = 800,
       VIRT_H = 500;
@@ -9600,14 +10842,36 @@ const App = (function () {
       targetMaterialType = null;
       autoActive = false;
       startMiningSent = false;
-      var root = _root();
-      if (!root) return;
       socket = App.state.socket;
       if (!socket) return;
-      root.innerHTML = _buildGameHTML();
-      _attachCanvas();
+      var root = _root();
+      if (root) {
+        root.innerHTML = _buildGameHTML();
+        _attachCanvas();
+      }
       entered = true;
       App.state.inMine = true;
+      if (_visibilityBound)
+        document.removeEventListener("visibilitychange", _visibilityBound);
+      _visibilityBound = function () {
+        if (!entered) return;
+        if (document.visibilityState === "hidden") {
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+            canvas = null;
+            ctx = null;
+          }
+          if (autoActive && socket) _startBgTick();
+        } else {
+          if (bgTickInterval) {
+            clearInterval(bgTickInterval);
+            bgTickInterval = null;
+          }
+          if (App.state.currentSection === "mine") _attachCanvas();
+        }
+      };
+      document.addEventListener("visibilitychange", _visibilityBound);
       socket.emit("mine_enter", { mineType: mineType });
       socket.on("mine_state", _onState);
       socket.on("mine_player_joined", _onPlayerJoined);
@@ -9633,6 +10897,18 @@ const App = (function () {
       rafId = requestAnimationFrame(_loop);
     }
 
+    function _startBgTick() {
+      if (bgTickInterval) return;
+      bgTickInterval = setInterval(function () {
+        if (!socket || !entered || !autoActive) {
+          clearInterval(bgTickInterval);
+          bgTickInterval = null;
+          return;
+        }
+        _tick(0.1);
+      }, 100);
+    }
+
     function pause() {
       if (rafId) {
         cancelAnimationFrame(rafId);
@@ -9641,23 +10917,17 @@ const App = (function () {
       canvas = null;
       ctx = null;
       startMiningSent = false;
-      if (entered && autoActive && socket) {
-        if (bgTickInterval) clearInterval(bgTickInterval);
-        bgTickInterval = setInterval(function () {
-          if (!socket || !entered || !autoActive) {
-            clearInterval(bgTickInterval);
-            bgTickInterval = null;
-            return;
-          }
-          _tick(0.1);
-        }, 100);
-      }
+      if (entered && autoActive && socket) _startBgTick();
     }
 
     function leave() {
       if (bgTickInterval) {
         clearInterval(bgTickInterval);
         bgTickInterval = null;
+      }
+      if (_visibilityBound) {
+        document.removeEventListener("visibilitychange", _visibilityBound);
+        _visibilityBound = null;
       }
       targetMaterialType = null;
       autoActive = false;
@@ -9967,6 +11237,8 @@ const App = (function () {
       autoActive = true;
       startMiningSent = false;
       _updateAutoUI();
+      if (document.visibilityState === "hidden" && socket && !bgTickInterval)
+        _startBgTick();
     }
     function _onOfflineResults(data) {
       if (data && data.events && data.events.length)
@@ -13175,22 +14447,26 @@ const App = (function () {
   App.renderCamp = async function () {
     var container = document.getElementById("camp-container");
     if (!container) return;
+    if (App.state._campFetchInProgress) return;
+    App.state._campFetchInProgress = true;
     var token = localStorage.getItem("mg_token");
     var char = App.state.character;
     if (!char) {
       container.innerHTML =
         '<div class="panel-box"><div class="panel-box-body" style="color:var(--text3)">Ładowanie...</div></div>';
+      App.state._campFetchInProgress = false;
       return;
     }
-    container.innerHTML =
-      '<div class="panel-box"><div class="panel-box-body" style="color:var(--text3)">Ładowanie danych obozów...</div></div>';
+    if (!App.state.campData) {
+      container.innerHTML =
+        '<div class="panel-box"><div class="panel-box-body" style="color:var(--text3)">Ładowanie danych obozów...</div></div>';
+    }
     try {
       var res = await fetch("/api/camps/state", {
         headers: { Authorization: "Bearer " + token },
       });
       if (!res.ok) {
-        container.innerHTML =
-          '<div class="panel-box"><div class="panel-box-body" style="color:#e05555">Błąd ładowania obozów.</div></div>';
+        App.state._campFetchInProgress = false;
         return;
       }
       var data = await res.json();
@@ -13199,8 +14475,8 @@ const App = (function () {
       App._renderCampUI(container, data);
       App.renderActiveChatMessages();
     } catch (e) {
-      container.innerHTML =
-        '<div class="panel-box"><div class="panel-box-body" style="color:#e05555">Błąd połączenia.</div></div>';
+    } finally {
+      App.state._campFetchInProgress = false;
     }
   };
 
@@ -14280,24 +15556,28 @@ const App = (function () {
     var container = document.getElementById("camp-tab-inner");
     if (!container) return;
     if (App.state.campTab !== "war") return;
+    if (App.state._warFetchInProgress) return;
+    App.state._warFetchInProgress = true;
     var token = localStorage.getItem("mg_token");
     try {
       var res = await fetch("/api/war/state", {
         headers: { Authorization: "Bearer " + token },
       });
       if (!res.ok) {
-        container.innerHTML =
-          '<div class="panel-box"><div class="panel-box-body" style="color:#e05555">Błąd ładowania.</div></div>';
+        App.state._warFetchInProgress = false;
         return;
       }
       var data = await res.json();
-      if (App.state.campTab !== "war") return;
+      if (App.state.campTab !== "war") {
+        App.state._warFetchInProgress = false;
+        return;
+      }
       App.state.warData = data;
       App._checkAndShowWarJoinAlert(data.wars || []);
       App._renderWarTabContent(container, data);
     } catch (e) {
-      container.innerHTML =
-        '<div class="panel-box"><div class="panel-box-body" style="color:#e05555">Błąd połączenia.</div></div>';
+    } finally {
+      App.state._warFetchInProgress = false;
     }
   };
 
