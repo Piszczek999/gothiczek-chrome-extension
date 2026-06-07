@@ -36,6 +36,7 @@
         "scripts/systems/timers.js",
         "scripts/systems/automation.js",
         "scripts/systems/shop.js",
+        "scripts/systems/arenaStateRewards.js",
         "scripts/hooks.js"
       ],
       "run_at": "document_end",

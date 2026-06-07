@@ -1,399 +1,624 @@
 {
   "active": false,
-  "currentOpponent": 32,
+  "currentOpponent": 71,
   "rewardPool": {
     "gold": 0,
     "items": []
   },
-  "cooldownUntil": 1780471431794,
-  "totalDefeated": 547,
-  "highestOpponent": 32,
-  "lastRunHighest": 32,
+  "cooldownUntil": 1780838766220,
+  "totalDefeated": 1709,
+  "highestOpponent": 72,
+  "lastRunHighest": 71,
   "nextBattleAt": null,
-  "serverNow": 1780453440860,
+  "serverNow": 1780828928064,
   "battleLog": [
+    {
+      "oppIdx": 10,
+      "oppNumber": 11,
+      "oppName": "Dusty",
+      "win": true,
+      "playerScore": 221,
+      "oppScore": 98,
+      "reward": {
+        "gold": 12,
+        "items": [
+          {
+            "itemId": "nasiona_jagod",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780834447660
+    },
+    {
+      "oppIdx": 11,
+      "oppNumber": 12,
+      "oppName": "Graham",
+      "win": true,
+      "playerScore": 221,
+      "oppScore": 104,
+      "reward": {
+        "gold": 12,
+        "items": [
+          {
+            "itemId": "nasiona_jagod",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780834452665
+    },
+    {
+      "oppIdx": 12,
+      "oppNumber": 13,
+      "oppName": "Gravo",
+      "win": true,
+      "playerScore": 221,
+      "oppScore": 111,
+      "reward": {
+        "gold": 12,
+        "items": [
+          {
+            "itemId": "nasiona_jagod",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780834457665
+    },
     {
       "oppIdx": 13,
       "oppNumber": 14,
       "oppName": "Buster",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 118,
-      "timestamp": 1780453336098,
       "reward": {
-        "gold": 23,
+        "gold": 13,
         "items": [
           {
-            "itemId": "jagoda",
+            "itemId": "nasiona_jagod",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834462667
     },
     {
       "oppIdx": 14,
       "oppNumber": 15,
       "oppName": "Cipher",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 125,
-      "timestamp": 1780453341204,
       "reward": {
-        "gold": 23,
+        "gold": 13,
         "items": [
           {
-            "itemId": "jagoda",
+            "itemId": "nasiona_jagod",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834467714
     },
     {
       "oppIdx": 15,
       "oppNumber": 16,
       "oppName": "Rod",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 131,
-      "timestamp": 1780453346343,
       "reward": {
-        "gold": 23,
+        "gold": 13,
         "items": [
           {
-            "itemId": "nasiona_bagiennego_ziela",
+            "itemId": "nasiona_jagod",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834472838
     },
     {
       "oppIdx": 16,
       "oppNumber": 17,
       "oppName": "Wilk",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 138,
-      "timestamp": 1780453351344,
       "reward": {
-        "gold": 23,
+        "gold": 13,
         "items": [
           {
-            "itemId": "nasiona_bagiennego_ziela",
+            "itemId": "nasiona_jagod",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834477839
     },
     {
       "oppIdx": 17,
       "oppNumber": 18,
       "oppName": "Cord",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 145,
-      "timestamp": 1780453356489,
       "reward": {
-        "gold": 23,
+        "gold": 13,
         "items": [
           {
-            "itemId": "nasiona_bagiennego_ziela",
+            "itemId": "nasiona_jagod",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834482840
     },
     {
       "oppIdx": 18,
       "oppNumber": 19,
       "oppName": "Sentenza",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 152,
-      "timestamp": 1780453361490,
       "reward": {
-        "gold": 24,
+        "gold": 14,
         "items": [
           {
-            "itemId": "nasiona_bagiennego_ziela",
+            "itemId": "nasiona_jagod",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834487841
     },
     {
       "oppIdx": 19,
       "oppNumber": 20,
       "oppName": "Sylvio",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 158,
-      "timestamp": 1780453366507,
       "reward": {
-        "gold": 24,
+        "gold": 14,
         "items": [
           {
-            "itemId": "nasiona_bagiennego_ziela",
+            "itemId": "nasiona_jagod",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834492842
     },
     {
       "oppIdx": 20,
       "oppNumber": 21,
       "oppName": "Bullit",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 165,
-      "timestamp": 1780453371508,
       "reward": {
-        "gold": 24,
+        "gold": 14,
         "items": [
           {
-            "itemId": "brylka_rudy",
+            "itemId": "jagoda",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834497842
     },
     {
       "oppIdx": 21,
       "oppNumber": 22,
       "oppName": "Diego",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 172,
-      "timestamp": 1780453376510,
       "reward": {
-        "gold": 24,
+        "gold": 14,
         "items": [
           {
-            "itemId": "brylka_rudy",
+            "itemId": "jagoda",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834502843
     },
     {
       "oppIdx": 22,
       "oppNumber": 23,
       "oppName": "Lester",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 179,
-      "timestamp": 1780453381511,
       "reward": {
-        "gold": 24,
+        "gold": 14,
         "items": [
           {
-            "itemId": "brylka_rudy",
+            "itemId": "jagoda",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834507845
     },
     {
       "oppIdx": 23,
       "oppNumber": 24,
       "oppName": "Milten",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 185,
-      "timestamp": 1780453386512,
       "reward": {
-        "gold": 25,
+        "gold": 15,
         "items": [
           {
-            "itemId": "brylka_rudy",
+            "itemId": "jagoda",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834512867
     },
     {
       "oppIdx": 24,
       "oppNumber": 25,
       "oppName": "Gorn",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 192,
-      "timestamp": 1780453391513,
       "reward": {
-        "gold": 25,
+        "gold": 15,
         "items": [
           {
-            "itemId": "brylka_rudy",
+            "itemId": "jagoda",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834517869
     },
     {
       "oppIdx": 25,
       "oppNumber": 26,
       "oppName": "Cavalorn",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 199,
-      "timestamp": 1780453396550,
       "reward": {
-        "gold": 25,
+        "gold": 15,
         "items": [
           {
-            "itemId": "bagienne_ziele",
+            "itemId": "jagoda",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834522869
     },
     {
       "oppIdx": 26,
       "oppNumber": 27,
       "oppName": "Lares",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 206,
-      "timestamp": 1780453401550,
       "reward": {
-        "gold": 25,
+        "gold": 15,
         "items": [
           {
-            "itemId": "bagienne_ziele",
+            "itemId": "jagoda",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834527985
     },
     {
       "oppIdx": 27,
       "oppNumber": 28,
       "oppName": "Lee",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 212,
-      "timestamp": 1780453406552,
       "reward": {
-        "gold": 25,
+        "gold": 15,
         "items": [
           {
-            "itemId": "bagienne_ziele",
+            "itemId": "jagoda",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834532987
     },
     {
       "oppIdx": 28,
       "oppNumber": 29,
       "oppName": "Torlof",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 221,
       "oppScore": 219,
-      "timestamp": 1780453411783,
       "reward": {
-        "gold": 26,
+        "gold": 16,
         "items": [
           {
-            "itemId": "bagienne_ziele",
+            "itemId": "jagoda",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780834537987
     },
     {
       "oppIdx": 29,
       "oppNumber": 30,
       "oppName": "Bennet",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 565,
       "oppScore": 226,
-      "timestamp": 1780453416784,
       "reward": {
-        "gold": 26,
+        "gold": 16,
         "items": [
           {
-            "itemId": "bagienne_ziele",
+            "itemId": "jagoda",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780838947312
     },
     {
       "oppIdx": 30,
       "oppNumber": 31,
       "oppName": "Jarvis",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 565,
       "oppScore": 233,
-      "timestamp": 1780453421784,
       "reward": {
-        "gold": 26,
+        "gold": 16,
         "items": [
           {
-            "itemId": "nasiona_czarnego_ziela",
+            "itemId": "nasiona_bagiennego_ziela",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780838952337
     },
     {
       "oppIdx": 31,
       "oppNumber": 32,
       "oppName": "Onar",
       "win": true,
-      "playerScore": 242,
+      "playerScore": 565,
       "oppScore": 239,
-      "timestamp": 1780453426786,
       "reward": {
-        "gold": 26,
+        "gold": 16,
         "items": [
           {
-            "itemId": "nasiona_czarnego_ziela",
+            "itemId": "nasiona_bagiennego_ziela",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780838957339
     },
     {
       "oppIdx": 32,
       "oppNumber": 33,
       "oppName": "Lobart",
-      "win": false,
-      "playerScore": 242,
-      "oppScore": 246,
-      "timestamp": 1780453431787
-    },
-    {
-      "oppIdx": 51,
-      "oppNumber": 52,
-      "oppName": "Canthar",
       "win": true,
-      "playerScore": 537,
-      "oppScore": 384,
-      "timestamp": 1780580675017,
+      "playerScore": 565,
+      "oppScore": 246,
       "reward": {
-        "gold": 30,
+        "gold": 16,
         "items": [
           {
-            "itemId": "brylka_zlota",
+            "itemId": "nasiona_bagiennego_ziela",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780838962340
+    },
+    {
+      "oppIdx": 33,
+      "oppNumber": 34,
+      "oppName": "Akil",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 253,
+      "reward": {
+        "gold": 17,
+        "items": [
+          {
+            "itemId": "nasiona_bagiennego_ziela",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780838967341
+    },
+    {
+      "oppIdx": 34,
+      "oppNumber": 35,
+      "oppName": "Sekob",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 260,
+      "reward": {
+        "gold": 17,
+        "items": [
+          {
+            "itemId": "nasiona_bagiennego_ziela",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780838972342
+    },
+    {
+      "oppIdx": 35,
+      "oppNumber": 36,
+      "oppName": "Matteo",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 266,
+      "reward": {
+        "gold": 17,
+        "items": [
+          {
+            "itemId": "nasiona_bagiennego_ziela",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780838977344
+    },
+    {
+      "oppIdx": 36,
+      "oppNumber": 37,
+      "oppName": "Thorben",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 273,
+      "reward": {
+        "gold": 17,
+        "items": [
+          {
+            "itemId": "nasiona_bagiennego_ziela",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780838982353
+    },
+    {
+      "oppIdx": 37,
+      "oppNumber": 38,
+      "oppName": "Bosper",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 280,
+      "reward": {
+        "gold": 17,
+        "items": [
+          {
+            "itemId": "nasiona_bagiennego_ziela",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780838987357
+    },
+    {
+      "oppIdx": 38,
+      "oppNumber": 39,
+      "oppName": "Harad",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 287,
+      "reward": {
+        "gold": 18,
+        "items": [
+          {
+            "itemId": "nasiona_bagiennego_ziela",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780838992357
+    },
+    {
+      "oppIdx": 39,
+      "oppNumber": 40,
+      "oppName": "Constantino",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 293,
+      "reward": {
+        "gold": 18,
+        "items": [
+          {
+            "itemId": "nasiona_bagiennego_ziela",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780838997358
+    },
+    {
+      "oppIdx": 40,
+      "oppNumber": 41,
+      "oppName": "Zuris",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 293,
+      "reward": {
+        "gold": 18,
+        "items": [
+          {
+            "itemId": "bagienne_ziele",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780839002388
+    },
+    {
+      "oppIdx": 41,
+      "oppNumber": 42,
+      "oppName": "Ignaz",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 301,
+      "reward": {
+        "gold": 18,
+        "items": [
+          {
+            "itemId": "bagienne_ziele",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780839007462
+    },
+    {
+      "oppIdx": 42,
+      "oppNumber": 43,
+      "oppName": "Coragon",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 310,
+      "reward": {
+        "gold": 18,
+        "items": [
+          {
+            "itemId": "bagienne_ziele",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780839012462
     },
     {
       "oppIdx": 52,
       "oppNumber": 53,
       "oppName": "Fernando",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 542,
       "oppScore": 392,
-      "timestamp": 1780580680018,
+      "timestamp": 1780820671025,
       "reward": {
-        "gold": 31,
+        "gold": 20,
         "items": [
           {
-            "itemId": "brylka_zlota",
+            "itemId": "nasiona_czarnego_ziela",
             "qty": 1
           }
         ]
@@ -404,14 +629,14 @@
       "oppNumber": 54,
       "oppName": "Lutero",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 542,
       "oppScore": 400,
-      "timestamp": 1780580685019,
+      "timestamp": 1780820676029,
       "reward": {
-        "gold": 31,
+        "gold": 21,
         "items": [
           {
-            "itemId": "brylka_zlota",
+            "itemId": "nasiona_czarnego_ziela",
             "qty": 1
           }
         ]
@@ -422,297 +647,351 @@
       "oppNumber": 55,
       "oppName": "Martin",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 409,
-      "timestamp": 1780580690020,
       "reward": {
-        "gold": 31,
+        "gold": 21,
         "items": [
           {
-            "itemId": "brylka_zlota",
+            "itemId": "nasiona_czarnego_ziela",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839072798
     },
     {
       "oppIdx": 55,
       "oppNumber": 56,
       "oppName": "Skip",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 417,
-      "timestamp": 1780580695286,
       "reward": {
-        "gold": 31,
+        "gold": 21,
         "items": [
           {
-            "itemId": "mikstura_wartownika",
+            "itemId": "nasiona_czarnego_ziela",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839077799
     },
     {
       "oppIdx": 56,
       "oppNumber": 57,
       "oppName": "Jorgen",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 425,
-      "timestamp": 1780580700772,
       "reward": {
-        "gold": 31,
+        "gold": 21,
         "items": [
           {
-            "itemId": "mikstura_wartownika",
+            "itemId": "nasiona_czarnego_ziela",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839082800
     },
     {
       "oppIdx": 57,
       "oppNumber": 58,
       "oppName": "Hokurn",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 433,
-      "timestamp": 1780580706754,
       "reward": {
-        "gold": 32,
+        "gold": 21,
         "items": [
           {
-            "itemId": "mikstura_wartownika",
+            "itemId": "nasiona_czarnego_ziela",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839087814
     },
     {
       "oppIdx": 58,
       "oppNumber": 59,
       "oppName": "Grimes",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 442,
-      "timestamp": 1780580711801,
       "reward": {
-        "gold": 32,
+        "gold": 22,
         "items": [
           {
-            "itemId": "mikstura_wartownika",
+            "itemId": "nasiona_czarnego_ziela",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839092816
     },
     {
       "oppIdx": 59,
       "oppNumber": 60,
       "oppName": "Talbin",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 450,
-      "timestamp": 1780580716996,
       "reward": {
-        "gold": 32,
+        "gold": 22,
         "items": [
           {
-            "itemId": "mikstura_wartownika",
+            "itemId": "nasiona_czarnego_ziela",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839097817
     },
     {
       "oppIdx": 60,
       "oppNumber": 61,
       "oppName": "Gaan",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 458,
-      "timestamp": 1780580721998,
       "reward": {
-        "gold": 32,
+        "gold": 22,
         "items": [
           {
-            "itemId": "mikstura_lowcy",
+            "itemId": "czarne_ziele",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839102819
     },
     {
       "oppIdx": 61,
       "oppNumber": 62,
       "oppName": "Bilgot",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 466,
-      "timestamp": 1780580727000,
       "reward": {
-        "gold": 32,
+        "gold": 22,
         "items": [
           {
-            "itemId": "mikstura_lowcy",
+            "itemId": "czarne_ziele",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839107820
     },
     {
       "oppIdx": 62,
       "oppNumber": 63,
       "oppName": "Lord Andre",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 475,
-      "timestamp": 1780580732014,
       "reward": {
-        "gold": 33,
+        "gold": 22,
         "items": [
           {
-            "itemId": "mikstura_lowcy",
+            "itemId": "czarne_ziele",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839112821
     },
     {
       "oppIdx": 63,
       "oppNumber": 64,
       "oppName": "Lord Hagen",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 483,
-      "timestamp": 1780580737335,
       "reward": {
-        "gold": 33,
+        "gold": 23,
         "items": [
           {
-            "itemId": "mikstura_lowcy",
+            "itemId": "czarne_ziele",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839117872
     },
     {
       "oppIdx": 64,
       "oppNumber": 65,
       "oppName": "Lothar",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 491,
-      "timestamp": 1780580743084,
       "reward": {
-        "gold": 33,
+        "gold": 23,
         "items": [
           {
-            "itemId": "mikstura_lowcy",
+            "itemId": "czarne_ziele",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839123090
     },
     {
       "oppIdx": 65,
       "oppNumber": 66,
       "oppName": "Girion",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 500,
-      "timestamp": 1780580748089,
       "reward": {
-        "gold": 33,
+        "gold": 23,
         "items": [
           {
-            "itemId": "mikstura_wzrostu",
+            "itemId": "czarne_ziele",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839128092
     },
     {
       "oppIdx": 66,
       "oppNumber": 67,
       "oppName": "Garond",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 508,
-      "timestamp": 1780580753089,
       "reward": {
-        "gold": 33,
+        "gold": 23,
         "items": [
           {
-            "itemId": "mikstura_wzrostu",
+            "itemId": "czarne_ziele",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839133094
     },
     {
       "oppIdx": 67,
       "oppNumber": 68,
       "oppName": "Angar",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 516,
-      "timestamp": 1780580758568,
       "reward": {
-        "gold": 34,
+        "gold": 23,
         "items": [
           {
-            "itemId": "mikstura_wzrostu",
+            "itemId": "czarne_ziele",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839138095
     },
     {
       "oppIdx": 68,
       "oppNumber": 69,
       "oppName": "Hosh-Pak",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 524,
-      "timestamp": 1780580763569,
       "reward": {
-        "gold": 34,
+        "gold": 24,
         "items": [
           {
-            "itemId": "mikstura_wzrostu",
+            "itemId": "czarne_ziele",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839143096
     },
     {
       "oppIdx": 69,
       "oppNumber": 70,
       "oppName": "Ur-Shak",
       "win": true,
-      "playerScore": 537,
+      "playerScore": 565,
       "oppScore": 533,
-      "timestamp": 1780580768569,
       "reward": {
-        "gold": 34,
+        "gold": 24,
         "items": [
           {
-            "itemId": "mikstura_wzrostu",
+            "itemId": "czarne_ziele",
             "qty": 1
           }
         ]
-      }
+      },
+      "timestamp": 1780839148098
     },
     {
       "oppIdx": 70,
       "oppNumber": 71,
       "oppName": "Gomez",
-      "win": false,
-      "playerScore": 537,
+      "win": true,
+      "playerScore": 565,
       "oppScore": 541,
-      "timestamp": 1780580773572
+      "reward": {
+        "gold": 24,
+        "items": [
+          {
+            "itemId": "brylka_rudy",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780839153099
+    },
+    {
+      "oppIdx": 71,
+      "oppNumber": 72,
+      "oppName": "Thorus",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 549,
+      "reward": {
+        "gold": 24,
+        "items": [
+          {
+            "itemId": "brylka_rudy",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780839158099
+    },
+    {
+      "oppIdx": 72,
+      "oppNumber": 73,
+      "oppName": "Kruk",
+      "win": true,
+      "playerScore": 565,
+      "oppScore": 557,
+      "reward": {
+        "gold": 24,
+        "items": [
+          {
+            "itemId": "brylka_rudy",
+            "qty": 1
+          }
+        ]
+      },
+      "timestamp": 1780839163126
+    },
+    {
+      "oppIdx": 73,
+      "oppNumber": 74,
+      "oppName": "Cor Kalom",
+      "win": false,
+      "playerScore": 565,
+      "oppScore": 566,
+      "timestamp": 1780839168128
     }
   ]
 }

@@ -1113,6 +1113,276 @@
       "name": "Szpon Beliara",
       "damage": 156,
       "price": 700000
+    },
+    {
+      "id": "miecz_khorinis",
+      "name": "Miecz Khorinis",
+      "damage": 172,
+      "price": 1000000,
+      "shopTab": "rep",
+      "repRequired": 10,
+      "repGold": 800000
+    },
+    {
+      "id": "ostrze_czarnej_rudy",
+      "name": "Ostrze z Czarnej Rudy",
+      "damage": 188,
+      "price": 1600000,
+      "shopTab": "rep",
+      "repRequired": 20,
+      "repGold": 1000000
+    },
+    {
+      "id": "topor_egzekutora",
+      "name": "Topór Egzekutora",
+      "damage": 204,
+      "price": 2600000,
+      "shopTab": "rep",
+      "repRequired": 30,
+      "repGold": 1200000
+    },
+    {
+      "id": "kiel_wilkolaka",
+      "name": "Kieł Wilkołaka",
+      "damage": 220,
+      "price": 4100000,
+      "shopTab": "rep",
+      "repRequired": 40,
+      "repGold": 1400000
+    },
+    {
+      "id": "miecz_cienia",
+      "name": "Miecz Cienia",
+      "damage": 236,
+      "price": 6600000,
+      "shopTab": "rep",
+      "repRequired": 50,
+      "repGold": 1600000
+    },
+    {
+      "id": "ostrze_bestii",
+      "name": "Ostrze Bestii",
+      "damage": 254,
+      "price": 11000000,
+      "shopTab": "rep",
+      "repRequired": 60,
+      "repGold": 1800000
+    },
+    {
+      "id": "kosa_bojowa",
+      "name": "Kosa Bojowa",
+      "damage": 272,
+      "price": 17000000,
+      "shopTab": "rep",
+      "repRequired": 70,
+      "repGold": 2000000
+    },
+    {
+      "id": "miecz_pustyni",
+      "name": "Miecz Pustyni",
+      "damage": 290,
+      "price": 27000000,
+      "shopTab": "rep",
+      "repRequired": 80,
+      "repGold": 2200000
+    },
+    {
+      "id": "topor_arcymaga",
+      "name": "Topór Arcymaga",
+      "damage": 308,
+      "price": 43000000,
+      "shopTab": "rep",
+      "repRequired": 90,
+      "repGold": 2400000
+    },
+    {
+      "id": "smocze_ostrze",
+      "name": "Smocze Ostrze",
+      "damage": 326,
+      "price": 69000000,
+      "shopTab": "rep",
+      "repRequired": 100,
+      "repGold": 2600000
+    },
+    {
+      "id": "miecz_rdzenia_smoka",
+      "name": "Miecz z Rdzenia Smoka",
+      "damage": 346,
+      "price": 110000000,
+      "shopTab": "rep",
+      "repRequired": 110,
+      "repGold": 2800000
+    },
+    {
+      "id": "kosa_kata",
+      "name": "Kosa Kata",
+      "damage": 366,
+      "price": 180000000,
+      "shopTab": "rep",
+      "repRequired": 120,
+      "repGold": 3000000
+    },
+    {
+      "id": "zaklete_ostrze",
+      "name": "Zaklęte Ostrze",
+      "damage": 386,
+      "price": 290000000,
+      "shopTab": "rep",
+      "repRequired": 130,
+      "repGold": 3200000
+    },
+    {
+      "id": "miecz_czarnego_arcymaga",
+      "name": "Miecz Czarnego Arcymaga",
+      "damage": 406,
+      "price": 460000000,
+      "shopTab": "rep",
+      "repRequired": 140,
+      "repGold": 3400000
+    },
+    {
+      "id": "topor_cyklopow",
+      "name": "Topór Cyklopów",
+      "damage": 426,
+      "price": 730000000,
+      "shopTab": "rep",
+      "repRequired": 150,
+      "repGold": 3600000
+    },
+    {
+      "id": "kiel_cienia",
+      "name": "Kieł Cienia",
+      "damage": 448,
+      "price": 1200000000,
+      "shopTab": "medal",
+      "medalCost": 20,
+      "medalGold": 3600000
+    },
+    {
+      "id": "ostrze_orkow",
+      "name": "Ostrze Orków",
+      "damage": 470,
+      "price": 1900000000,
+      "shopTab": "medal",
+      "medalCost": 40,
+      "medalGold": 3800000
+    },
+    {
+      "id": "miecz_inkwizytora",
+      "name": "Miecz Inkwizytora",
+      "damage": 492,
+      "price": 3000000000,
+      "shopTab": "medal",
+      "medalCost": 60,
+      "medalGold": 4000000
+    },
+    {
+      "id": "kosa_mrocznego_maga",
+      "name": "Kosa Mrocznego Maga",
+      "damage": 514,
+      "price": 4800000000,
+      "shopTab": "medal",
+      "medalCost": 80,
+      "medalGold": 4200000
+    },
+    {
+      "id": "topor_berserka",
+      "name": "Topór Berserka",
+      "damage": 536,
+      "price": 7600000000,
+      "shopTab": "medal",
+      "medalCost": 100,
+      "medalGold": 4400000
+    },
+    {
+      "id": "ostrze_mrocznych_magow",
+      "name": "Ostrze Mrocznych Magów",
+      "damage": 560,
+      "price": 13000000000,
+      "shopTab": "medal",
+      "medalCost": 120,
+      "medalGold": 4600000
+    },
+    {
+      "id": "zaklety_miecz_cyklopow",
+      "name": "Zaklęty Miecz Cyklopów",
+      "damage": 584,
+      "price": 20000000000,
+      "shopTab": "medal",
+      "medalCost": 140,
+      "medalGold": 4800000
+    },
+    {
+      "id": "kosa_wodza_orkow",
+      "name": "Kosa Wodza Orków",
+      "damage": 608,
+      "price": 31000000000,
+      "shopTab": "medal",
+      "medalCost": 160,
+      "medalGold": 5000000
+    },
+    {
+      "id": "miecz_tyranow",
+      "name": "Miecz Tyranów",
+      "damage": 632,
+      "price": 50000000000,
+      "shopTab": "medal",
+      "medalCost": 180,
+      "medalGold": 5200000
+    },
+    {
+      "id": "infernalne_ostrze",
+      "name": "Infernalne Ostrze",
+      "damage": 656,
+      "price": 80000000000,
+      "shopTab": "medal",
+      "medalCost": 200,
+      "medalGold": 5400000
+    },
+    {
+      "id": "kiel_czarnego_orka",
+      "name": "Kieł Czarnego Orka",
+      "damage": 682,
+      "price": 130000000000,
+      "shopTab": "medal",
+      "medalCost": 220,
+      "medalGold": 5600000
+    },
+    {
+      "id": "zakleta_kosa_wiedzmy",
+      "name": "Zaklęta Kosa Wiedźmy",
+      "damage": 708,
+      "price": 210000000000,
+      "shopTab": "medal",
+      "medalCost": 240,
+      "medalGold": 5800000
+    },
+    {
+      "id": "miecz_mrocznego_wladcy",
+      "name": "Miecz Mrocznego Władcy",
+      "damage": 734,
+      "price": 330000000000,
+      "shopTab": "medal",
+      "medalCost": 260,
+      "medalGold": 6000000
+    },
+    {
+      "id": "niszczyciel_khorinis",
+      "name": "Niszczyciel Khorinis",
+      "damage": 760,
+      "price": 520000000000,
+      "shopTab": "medal",
+      "medalCost": 280,
+      "medalGold": 6200000
+    },
+    {
+      "id": "szpon_beliara_odrodzony",
+      "name": "Szpon Beliara Odrodzonego",
+      "damage": 786,
+      "price": 840000000000,
+      "shopTab": "medal",
+      "medalCost": 300,
+      "medalGold": 6400000
     }
   ],
   "armors": [
@@ -1211,6 +1481,276 @@
       "name": "Pancerz z magicznej rudy",
       "defense": 490,
       "price": 140000
+    },
+    {
+      "id": "zbroja_khorinis",
+      "name": "Zbroja Khorinis",
+      "defense": 550,
+      "price": 350000,
+      "shopTab": "rep",
+      "repRequired": 10,
+      "repGold": 200000
+    },
+    {
+      "id": "zbroja_czarnej_rudy",
+      "name": "Zbroja z Czarnej Rudy",
+      "defense": 610,
+      "price": 560000,
+      "shopTab": "rep",
+      "repRequired": 20,
+      "repGold": 250000
+    },
+    {
+      "id": "pancerz_lowcy_smokow_ii",
+      "name": "Pancerz Łowcy Smoków II",
+      "defense": 670,
+      "price": 900000,
+      "shopTab": "rep",
+      "repRequired": 30,
+      "repGold": 300000
+    },
+    {
+      "id": "zbroja_egzekutora",
+      "name": "Zbroja Egzekutora",
+      "defense": 730,
+      "price": 1500000,
+      "shopTab": "rep",
+      "repRequired": 40,
+      "repGold": 350000
+    },
+    {
+      "id": "szata_arcymaga",
+      "name": "Szata Arcymaga",
+      "defense": 790,
+      "price": 2300000,
+      "shopTab": "rep",
+      "repRequired": 50,
+      "repGold": 400000
+    },
+    {
+      "id": "zbroja_paladyna_khorinis",
+      "name": "Zbroja Paladyna Khorinis",
+      "defense": 860,
+      "price": 3700000,
+      "shopTab": "rep",
+      "repRequired": 60,
+      "repGold": 450000
+    },
+    {
+      "id": "pancerz_bojowy",
+      "name": "Pancerz Bojowy",
+      "defense": 930,
+      "price": 5900000,
+      "shopTab": "rep",
+      "repRequired": 70,
+      "repGold": 500000
+    },
+    {
+      "id": "ciezki_pancerz_czarnej_rudy",
+      "name": "Ciężki Pancerz z Czarnej Rudy",
+      "defense": 1000,
+      "price": 9400000,
+      "shopTab": "rep",
+      "repRequired": 80,
+      "repGold": 550000
+    },
+    {
+      "id": "zbroja_czarnego_maga",
+      "name": "Zbroja Czarnego Maga",
+      "defense": 1070,
+      "price": 16000000,
+      "shopTab": "rep",
+      "repRequired": 90,
+      "repGold": 600000
+    },
+    {
+      "id": "pancerz_przymierza",
+      "name": "Pancerz Przymierza",
+      "defense": 1140,
+      "price": 25000000,
+      "shopTab": "rep",
+      "repRequired": 100,
+      "repGold": 650000
+    },
+    {
+      "id": "skora_cyklopow",
+      "name": "Skóra Cyklopów",
+      "defense": 1220,
+      "price": 39000000,
+      "shopTab": "rep",
+      "repRequired": 110,
+      "repGold": 700000
+    },
+    {
+      "id": "ciezki_pancerz_wojownika",
+      "name": "Ciężki Pancerz Wojownika",
+      "defense": 1300,
+      "price": 62000000,
+      "shopTab": "rep",
+      "repRequired": 120,
+      "repGold": 750000
+    },
+    {
+      "id": "zbroja_ze_skory_cyklopow",
+      "name": "Zbroja ze Skóry Cyklopów",
+      "defense": 1380,
+      "price": 99000000,
+      "shopTab": "rep",
+      "repRequired": 130,
+      "repGold": 800000
+    },
+    {
+      "id": "smocze_luski",
+      "name": "Smocze Łuski",
+      "defense": 1460,
+      "price": 160000000,
+      "shopTab": "rep",
+      "repRequired": 140,
+      "repGold": 850000
+    },
+    {
+      "id": "pancerz_ze_smoczej_skory",
+      "name": "Pancerz ze Smoczej Skóry",
+      "defense": 1540,
+      "price": 260000000,
+      "shopTab": "rep",
+      "repRequired": 150,
+      "repGold": 900000
+    },
+    {
+      "id": "ciezka_zbroja_inkwizytora",
+      "name": "Ciężka Zbroja Inkwizytora",
+      "defense": 1630,
+      "price": 410000000,
+      "shopTab": "medal",
+      "medalCost": 20,
+      "medalGold": 900000
+    },
+    {
+      "id": "pancerz_mrocznego_paladyna",
+      "name": "Pancerz Mrocznego Paladyna",
+      "defense": 1720,
+      "price": 650000000,
+      "shopTab": "medal",
+      "medalCost": 40,
+      "medalGold": 950000
+    },
+    {
+      "id": "zbroja_wodza_orkow",
+      "name": "Zbroja Wodza Orków",
+      "defense": 1810,
+      "price": 1100000000,
+      "shopTab": "medal",
+      "medalCost": 60,
+      "medalGold": 1000000
+    },
+    {
+      "id": "smocza_zbroja",
+      "name": "Smocza Zbroja",
+      "defense": 1900,
+      "price": 1700000000,
+      "shopTab": "medal",
+      "medalCost": 80,
+      "medalGold": 1050000
+    },
+    {
+      "id": "pancerz_czarnego_inkwizytora",
+      "name": "Pancerz Czarnego Inkwizytora",
+      "defense": 1990,
+      "price": 2700000000,
+      "shopTab": "medal",
+      "medalCost": 100,
+      "medalGold": 1100000
+    },
+    {
+      "id": "zbroja_mrocznych_magow",
+      "name": "Zbroja Mrocznych Magów",
+      "defense": 2090,
+      "price": 4300000000,
+      "shopTab": "medal",
+      "medalCost": 120,
+      "medalGold": 1150000
+    },
+    {
+      "id": "ciezki_pancerz_cyklopow",
+      "name": "Ciężki Pancerz Cyklopów",
+      "defense": 2190,
+      "price": 6800000000,
+      "shopTab": "medal",
+      "medalCost": 140,
+      "medalGold": 1200000
+    },
+    {
+      "id": "pancerz_najezcow",
+      "name": "Pancerz Najeźdźców",
+      "defense": 2290,
+      "price": 11000000000,
+      "shopTab": "medal",
+      "medalCost": 160,
+      "medalGold": 1250000
+    },
+    {
+      "id": "zakleta_zbroja",
+      "name": "Zaklęta Zbroja",
+      "defense": 2390,
+      "price": 18000000000,
+      "shopTab": "medal",
+      "medalCost": 180,
+      "medalGold": 1300000
+    },
+    {
+      "id": "pancerz_inkwizytora_khorinis",
+      "name": "Pancerz Inkwizytora Khorinis",
+      "defense": 2490,
+      "price": 28000000000,
+      "shopTab": "medal",
+      "medalCost": 200,
+      "medalGold": 1350000
+    },
+    {
+      "id": "smocza_skora",
+      "name": "Smocza Skóra",
+      "defense": 2600,
+      "price": 45000000000,
+      "shopTab": "medal",
+      "medalCost": 220,
+      "medalGold": 1400000
+    },
+    {
+      "id": "ciezka_smocza_zbroja",
+      "name": "Ciężka Smocza Zbroja",
+      "defense": 2710,
+      "price": 71000000000,
+      "shopTab": "medal",
+      "medalCost": 240,
+      "medalGold": 1450000
+    },
+    {
+      "id": "pancerz_mrocznego_wladcy",
+      "name": "Pancerz Mrocznego Władcy",
+      "defense": 2820,
+      "price": 120000000000,
+      "shopTab": "medal",
+      "medalCost": 260,
+      "medalGold": 1500000
+    },
+    {
+      "id": "zakleta_smocza_zbroja",
+      "name": "Zaklęta Smocza Zbroja",
+      "defense": 2930,
+      "price": 190000000000,
+      "shopTab": "medal",
+      "medalCost": 280,
+      "medalGold": 1550000
+    },
+    {
+      "id": "pancerz_beliara",
+      "name": "Pancerz Beliara",
+      "defense": 3041,
+      "price": 300000000000,
+      "shopTab": "medal",
+      "medalCost": 300,
+      "medalGold": 1600000
     }
   ],
   "rings": [

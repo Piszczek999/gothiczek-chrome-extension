@@ -3544,12 +3544,25 @@ const App = (function () {
     }
   };
 
+  App.switchShopTab = function (section, tab) {
+    if (section === "weapon") App.state.shopTabWeapon = tab;
+    else if (section === "armor") App.state.shopTabArmor = tab;
+    App.renderShop();
+  };
+
   App.renderShop = function () {
     if (!App.state.gameData) return;
     const weapons = App.state.gameData.weapons || [];
     const armors = App.state.gameData.armors || [];
     const char = App.state.character;
     const gold = char ? char.gold || 0 : 0;
+    const rep = char ? char.campReputation || 0 : 0;
+    const medalEntry = char
+      ? (char.inventory || []).find(function (i) {
+          return i.itemId === "medal_bitewny";
+        })
+      : null;
+    const medals = medalEntry ? medalEntry.quantity || 0 : 0;
 
     const sellAllDiv = document.getElementById("shop-sell-all");
     if (sellAllDiv && char) {
@@ -3604,83 +3617,198 @@ const App = (function () {
       }
     }
 
-    const wDiv = document.getElementById("shop-weapons");
-    const aDiv = document.getElementById("shop-armors");
-    if (wDiv) {
-      wDiv.innerHTML = weapons
-        .map((w) => {
-          const spBase = Math.floor(w.price * 0.4);
-          const sp =
-            char && char.skills && char.skills.negocjator
-              ? Math.ceil(spBase * 1.05)
-              : spBase;
-          const owned =
+    function _fg(n) {
+      return Number(n).toLocaleString("pl");
+    }
+
+    function _tabBar(section, activeTab) {
+      var labels = { gold: "Złoto", rep: "Reputacja", medal: "Medale" };
+      var bar =
+        '<div class="shop-tab-bar">' +
+        ["gold", "rep", "medal"]
+          .map(function (t) {
+            return (
+              '<button class="shop-tab-btn' +
+              (activeTab === t ? " active" : "") +
+              '" onclick="App.switchShopTab(\'' +
+              section +
+              "','" +
+              t +
+              "')\">" +
+              labels[t] +
+              "</button>"
+            );
+          })
+          .join("") +
+        "</div>";
+      if (activeTab === "rep")
+        bar +=
+          '<div style="font-size:0.78rem;color:var(--text3);margin-bottom:6px">Twoja reputacja obozowa: <strong style="color:var(--text)">' +
+          rep +
+          "</strong></div>";
+      if (activeTab === "medal")
+        bar +=
+          '<div style="font-size:0.78rem;color:var(--text3);margin-bottom:6px">Twoje medale bitewne: <strong style="color:var(--gold2)">' +
+          medals +
+          "</strong></div>";
+      return bar;
+    }
+
+    function _renderItems(items, section) {
+      if (!items.length)
+        return '<div style="color:var(--text3);font-size:0.82rem;padding:8px 0">Brak przedmiotów w tej zakładce.</div>';
+      return items
+        .map(function (item) {
+          var tab = item.shopTab || "gold";
+          var isWeapon = section === "weapon";
+          var equipped =
             char &&
-            char.inventory &&
-            char.inventory.some((i) => i.itemId === w.id);
-          const equipped = char && char.equippedWeapon === w.id;
-          return (
-            '<div class="shop-item">' +
-            '<span class="shop-item-name">' +
-            w.name +
-            (equipped
-              ? ' <small style="color:var(--gold2)">[założona]</small>'
-              : "") +
-            "</span>" +
-            '<span class="shop-item-stat">⚔ ' +
-            w.damage +
-            "</span>" +
-            '<span class="shop-item-price">' +
-            w.price +
-            " zł</span>" +
-            '<span class="shop-item-sell">(' +
-            sp +
-            " zł)</span>" +
-            '<button class="btn btn-sm ' +
-            (gold < w.price ? 'btn-secondary" disabled' : 'btn-primary"') +
-            " onclick=\"App.buyItem('" +
-            w.id +
-            "','weapon')\">Kup</button>" +
-            "</div>"
-          );
+            (isWeapon
+              ? char.equippedWeapon === item.id
+              : char.equippedArmor === item.id);
+          var equippedLabel = equipped
+            ? ' <small style="color:var(--gold2)">[założon' +
+              (isWeapon ? "a" : "y") +
+              "]</small>"
+            : "";
+          var stat = isWeapon ? "⚔ " + item.damage : "🛡 " + item.defense;
+          var neg = char && char.skills && char.skills.negocjator;
+
+          if (tab === "gold") {
+            var spBase = Math.floor(item.price * 0.4);
+            var sp = neg ? Math.ceil(spBase * 1.05) : spBase;
+            var canBuy = gold >= item.price;
+            return (
+              '<div class="shop-item">' +
+              '<span class="shop-item-name">' +
+              item.name +
+              equippedLabel +
+              "</span>" +
+              '<span class="shop-item-stat">' +
+              stat +
+              "</span>" +
+              '<span class="shop-item-price">' +
+              _fg(item.price) +
+              " zł</span>" +
+              '<span class="shop-item-sell">(' +
+              _fg(sp) +
+              " zł)</span>" +
+              '<button class="btn btn-sm ' +
+              (canBuy ? 'btn-primary"' : 'btn-secondary" disabled') +
+              " onclick=\"App.buyItem('" +
+              item.id +
+              "','" +
+              section +
+              "')\">Kup</button>" +
+              "</div>"
+            );
+          }
+
+          if (tab === "rep") {
+            var hasRep = rep >= (item.repRequired || 0);
+            var hasGold = gold >= (item.repGold || 0);
+            var canBuy = hasRep && hasGold;
+            var spBase = Math.floor((item.repGold || 0) * 0.4);
+            var sp = neg ? Math.ceil(spBase * 1.05) : spBase;
+            return (
+              '<div class="shop-item' +
+              (!hasRep ? " shop-item-locked" : "") +
+              '">' +
+              '<span class="shop-item-name">' +
+              item.name +
+              equippedLabel +
+              "</span>" +
+              '<span class="shop-item-stat">' +
+              stat +
+              "</span>" +
+              '<span class="shop-item-price">' +
+              _fg(item.repGold || 0) +
+              " zł</span>" +
+              '<span class="shop-item-req" style="color:' +
+              (hasRep ? "var(--green)" : "var(--red)") +
+              '">Rep: ' +
+              (item.repRequired || 0) +
+              "</span>" +
+              '<span class="shop-item-sell">(' +
+              _fg(sp) +
+              " zł)</span>" +
+              '<button class="btn btn-sm ' +
+              (canBuy ? 'btn-primary"' : 'btn-secondary" disabled') +
+              " onclick=\"App.buyItem('" +
+              item.id +
+              "','" +
+              section +
+              "')\">Kup</button>" +
+              "</div>"
+            );
+          }
+
+          if (tab === "medal") {
+            var hasGold = gold >= (item.medalGold || 0);
+            var hasMedals = medals >= (item.medalCost || 0);
+            var canBuy = hasGold && hasMedals;
+            var spBase = Math.floor((item.medalGold || 0) * 0.4);
+            var sp = neg ? Math.ceil(spBase * 1.05) : spBase;
+            return (
+              '<div class="shop-item">' +
+              '<span class="shop-item-name">' +
+              item.name +
+              equippedLabel +
+              "</span>" +
+              '<span class="shop-item-stat">' +
+              stat +
+              "</span>" +
+              '<span class="shop-item-price">' +
+              _fg(item.medalGold || 0) +
+              ' zł + <span style="color:' +
+              (hasMedals ? "var(--gold2)" : "var(--red)") +
+              '">' +
+              (item.medalCost || 0) +
+              " 🏅</span></span>" +
+              '<span class="shop-item-sell">(' +
+              _fg(sp) +
+              " zł)</span>" +
+              '<button class="btn btn-sm ' +
+              (canBuy ? 'btn-primary"' : 'btn-secondary" disabled') +
+              " onclick=\"App.buyItem('" +
+              item.id +
+              "','" +
+              section +
+              "')\">Kup</button>" +
+              "</div>"
+            );
+          }
+
+          return "";
         })
         .join("");
     }
+
+    var wTab = App.state.shopTabWeapon || "gold";
+    var aTab = App.state.shopTabArmor || "gold";
+
+    var wDiv = document.getElementById("shop-weapons");
+    var aDiv = document.getElementById("shop-armors");
+
+    if (wDiv) {
+      var filteredWeapons = weapons.filter(function (w) {
+        return (w.shopTab || "gold") === wTab;
+      });
+      wDiv.innerHTML =
+        _tabBar("weapon", wTab) +
+        '<div class="shop-items">' +
+        _renderItems(filteredWeapons, "weapon") +
+        "</div>";
+    }
     if (aDiv) {
-      aDiv.innerHTML = armors
-        .map((a) => {
-          const spBase = Math.floor(a.price * 0.4);
-          const sp =
-            char && char.skills && char.skills.negocjator
-              ? Math.ceil(spBase * 1.05)
-              : spBase;
-          const equipped = char && char.equippedArmor === a.id;
-          return (
-            '<div class="shop-item">' +
-            '<span class="shop-item-name">' +
-            a.name +
-            (equipped
-              ? ' <small style="color:var(--gold2)">[założony]</small>'
-              : "") +
-            "</span>" +
-            '<span class="shop-item-stat">🛡 ' +
-            a.defense +
-            "</span>" +
-            '<span class="shop-item-price">' +
-            a.price +
-            " zł</span>" +
-            '<span class="shop-item-sell">(' +
-            sp +
-            " zł)</span>" +
-            '<button class="btn btn-sm ' +
-            (gold < a.price ? 'btn-secondary" disabled' : 'btn-primary"') +
-            " onclick=\"App.buyItem('" +
-            a.id +
-            "','armor')\">Kup</button>" +
-            "</div>"
-          );
-        })
-        .join("");
+      var filteredArmors = armors.filter(function (a) {
+        return (a.shopTab || "gold") === aTab;
+      });
+      aDiv.innerHTML =
+        _tabBar("armor", aTab) +
+        '<div class="shop-items">' +
+        _renderItems(filteredArmors, "armor") +
+        "</div>";
     }
   };
 
@@ -4063,12 +4191,32 @@ const App = (function () {
           App.POTION_RECIPES && App.POTION_RECIPES[item.itemId]
         );
         const isNoSell = NOSELL_IDS.has(item.itemId);
+        const _wSellBase = wpn
+          ? (() => {
+              const t = wpn.shopTab || "gold";
+              return t === "rep"
+                ? wpn.repGold || 0
+                : t === "medal"
+                  ? wpn.medalGold || 0
+                  : wpn.price;
+            })()
+          : 0;
+        const _aSellBase = arm
+          ? (() => {
+              const t = arm.shopTab || "gold";
+              return t === "rep"
+                ? arm.repGold || 0
+                : t === "medal"
+                  ? arm.medalGold || 0
+                  : arm.price;
+            })()
+          : 0;
         const sellPBase = isNoSell
           ? 0
           : wpn
-            ? Math.floor(wpn.price * 0.4)
+            ? Math.floor(_wSellBase * 0.4)
             : arm
-              ? Math.floor(arm.price * 0.4)
+              ? Math.floor(_aSellBase * 0.4)
               : mat
                 ? mat.price
                 : 0;
@@ -4849,13 +4997,24 @@ const App = (function () {
         ? App.state.gameData.items[itemId]
         : null;
     const name = wpn ? wpn.name : arm ? arm.name : mat ? mat.name : itemId;
-    const sellP = wpn
-      ? Math.floor(wpn.price * 0.4)
+    const _wt = wpn ? wpn.shopTab || "gold" : null;
+    const _at = arm ? arm.shopTab || "gold" : null;
+    const sellPBase2 = wpn
+      ? _wt === "rep"
+        ? wpn.repGold || 0
+        : _wt === "medal"
+          ? wpn.medalGold || 0
+          : wpn.price
       : arm
-        ? Math.floor(arm.price * 0.4)
+        ? _at === "rep"
+          ? arm.repGold || 0
+          : _at === "medal"
+            ? arm.medalGold || 0
+            : arm.price
         : mat
           ? mat.price
           : 0;
+    const sellP = wpn || arm ? Math.floor(sellPBase2 * 0.4) : sellPBase2;
     const total = sellP * qty;
     if (
       !(await App.showConfirmAsync(

@@ -11,9 +11,19 @@ Ext.shop = {
     const weapons = App.state.gameData.weapons || [];
     const armors = App.state.gameData.armors || [];
 
+    const weaponTab = App.state.shopTabWeapon || "gold";
+    const armorTab = App.state.shopTabArmor || "gold";
+    const filteredWeapons = weapons.filter(
+      (w) => (w.shopTab || "gold") === weaponTab,
+    );
+    const filteredArmors = armors.filter(
+      (w) => (w.shopTab || "gold") === armorTab,
+    );
+
     weaponList.querySelectorAll(".shop-item").forEach((item, i) => {
-      const weapon = weapons[i];
-      const goldDamageRatio = (weapon.price / weapon.damage).toFixed(2);
+      const weapon = filteredWeapons[i];
+      const price = weapon.medalGold || weapon.repGold || weapon.price;
+      const goldDamageRatio = (price / weapon.damage).toFixed(0);
 
       const span = document.createElement("span");
       span.className = "shop-item-stat";
@@ -23,8 +33,9 @@ Ext.shop = {
     });
 
     armorList.querySelectorAll(".shop-item").forEach((item, i) => {
-      const armor = armors[i];
-      const goldArmorRatio = (armor.price / armor.defense).toFixed(2);
+      const armor = filteredArmors[i];
+      const price = armor.medalGold || armor.repGold || armor.price;
+      const goldArmorRatio = (price / armor.defense).toFixed(0);
 
       const span = document.createElement("span");
       span.className = "shop-item-stat";

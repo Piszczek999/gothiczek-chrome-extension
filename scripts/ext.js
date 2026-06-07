@@ -14,6 +14,7 @@ Ext.init = async function () {
   Ext.timers.init();
   Ext.automation.init();
   Ext.shop.init();
+  Ext.arenaStateRewards.init();
 };
 
 Ext.setFakeAudio = function () {

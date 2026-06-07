@@ -93,7 +93,6 @@ Ext.automation = {
     }
 
     log("scheduleFarm", delay + additionalDelay);
-    console.log(App.state.farmPlots);
 
     Ext.automation.farmTimer = setTimeout(
       () => Ext.automation.autoFarm().catch(console.error),
@@ -118,7 +117,6 @@ Ext.automation = {
         Ext.automation.lastMonsterId = activity.monsterId;
       if (prevActivity === "foraging")
         Ext.automation.lastAreaId = activity.areaId;
-      console.log("set lastActivity", prevActivity, activity.monsterId);
 
       App.showSection("arena");
       await App.enterArena();
@@ -253,12 +251,11 @@ Ext.automation = {
 
   onArenaFinished() {
     const { lastActivity, lastAreaId, lastMonsterId } = Ext.automation;
-    console.log("lastActivity:", lastActivity, lastMonsterId);
     if (!lastActivity) return;
 
     const resumeMap = {
       foraging: () => App.doStartForaging(lastAreaId),
-      hunting: () => App.doStartHunt(lastMonsterId),
+      hunting: () => Ext.doStartHunt(lastMonsterId),
       guard: () => App.doStartGuard(),
       mining: () => {
         /* TODO: implement mining resume */
@@ -271,6 +268,49 @@ Ext.automation = {
     if (resume) resume();
     else console.error("[onArenaFinished] unknown activity:", lastActivity);
   },
+};
+
+Ext.doStartHunt = async function (monsterId) {
+  const token = localStorage.getItem("mg_token");
+  try {
+    const res = await fetch("/api/game/hunt/start", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + token,
+      },
+      body: JSON.stringify({ monsterId }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      console.error(data.error);
+      App.showNotification(data.error || "Błąd", "error");
+      return;
+    }
+    if (data.activity && App.state.character)
+      App.state.character.activity = data.activity;
+    App.state.huntSwitchAllowedAt = Date.now() + 20000;
+    if (App.state.huntSwitchTimer) clearTimeout(App.state.huntSwitchTimer);
+    App.state.huntSwitchTimer = setTimeout(function () {
+      App.state.huntSwitchTimer = null;
+      if (App.state.huntSwitchCountdownInterval) {
+        clearInterval(App.state.huntSwitchCountdownInterval);
+        App.state.huntSwitchCountdownInterval = null;
+      }
+      if (App.state.currentSection === "hunt") App.renderMonsters();
+    }, 20000);
+    if (App.state.huntSwitchCountdownInterval)
+      clearInterval(App.state.huntSwitchCountdownInterval);
+    App.state.huntSwitchCountdownInterval = setInterval(function () {
+      if (App.state.currentSection === "hunt") App.renderMonsters();
+    }, 1000);
+    App.updateCharacterUI(App.state.character);
+    App.renderMonsters();
+    App.renderActivityDisplay();
+    App.showNotification("Wyruszasz na polowanie!", "success");
+  } catch (e) {
+    App.showNotification("Błąd połączenia", "error");
+  }
 };
 
 function log(name, delay) {
