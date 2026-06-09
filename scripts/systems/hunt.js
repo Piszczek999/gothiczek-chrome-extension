@@ -22,11 +22,18 @@ class HuntSystem {
   // ─── init ─────────────────────────────────────────────────────────
 
   init() {
-    hookFunctionn(App, "renderMonsters", () => this.onRenderMonsters());
+    hookFunctionn(App, "renderMonsters", () => this.onRenderMonsters(), {
+      patchFlag: "__huntPatched",
+    });
+    hookFunctionn(App, "updateCharacterUI", () => this.updateMonstersStats(), {
+      patchFlag: "__huntPatched",
+    });
 
     if (App.state.currentSection === "hunt") {
       this.onRenderMonsters();
     }
+
+    App.state.socket.on("weather_update", this.updateMonstersStats);
   }
 
   // ─── lifecycle ───────────────────────────────────────────────────
@@ -91,12 +98,15 @@ class HuntSystem {
   getHuntTime(monsterHp, characterDamage) {
     const tropiciel = App.state.character.skills?.tropiciel;
     const hunterPotion = App.state.character.activeEffects?.hunterPotion;
+    const weather = App._weatherData?.id === "bright_moon";
 
-    if (hunterPotion) return 1.5 + (tropiciel ? 4.5 : 6);
+    let killTime = Math.ceil(monsterHp / characterDamage) * 1.5;
+    let waitTime = 6;
+    if (tropiciel) waitTime -= 1.5;
+    if (weather) waitTime -= 1.5;
+    if (hunterPotion) killTime = 1.5;
 
-    const base = Math.ceil(monsterHp / characterDamage) * 1.5;
-
-    return base + (tropiciel ? 4.5 : 6);
+    return killTime + waitTime;
   }
 
   getAvgGoldPerKill(monsterId) {
@@ -130,6 +140,7 @@ class HuntSystem {
   }
 
   updateMonstersStats() {
+    if (!this.monsterStats) return;
     this.monsterStats.clear();
 
     const char = App.state.character;
@@ -194,10 +205,24 @@ class HuntSystem {
       this.expGoldRatio = parseFloat(slider.value);
     });
 
+    const huntButton = document.createElement("button");
+    huntButton.id = "hunt-best-monster";
+    huntButton.className = "btn btn-primary";
+    huntButton.textContent = "🎯 Hunt";
+
+    huntButton.addEventListener("click", () => {
+      const monster = this.sortedMonsters[0];
+
+      if (!monster) return;
+
+      App.doStartHunt(monster.id);
+    });
+
     wrapper.appendChild(goldLabel);
     wrapper.appendChild(slider);
     wrapper.appendChild(expLabel);
     wrapper.appendChild(valueLabel);
+    wrapper.appendChild(huntButton);
 
     title.appendChild(wrapper);
   }

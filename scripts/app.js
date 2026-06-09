@@ -68,6 +68,7 @@ const App = (function () {
     _warCountdownInterval: null,
     lastBattleResult: null,
     _warJoinAlertShown: new Set(),
+    _bagTab: localStorage.getItem("mg_bag_default_tab") || "ekwipunek",
   };
 
   App.POTION_RECIPES = {
@@ -455,7 +456,8 @@ const App = (function () {
         0, 1, 17, 18, 23, 24, 26, 28, 29, 30, 32, 34, 35, 36, 38, 39, 40, 41,
         42, 43, 44,
       ]);
-      var centered = centeredIds.has(id) ? " monster-gif-center" : "";
+      var centered =
+        mode === "new" || centeredIds.has(id) ? " monster-gif-center" : "";
       return (
         '<img src="' +
         map[id] +
@@ -1235,6 +1237,16 @@ const App = (function () {
       App.state.socket.on("admin_banner", function (data) {
         App.renderAdminBanner(data);
       });
+      App.state.socket.on("weather_update", function (data) {
+        var prevData = App._weatherData;
+        App.renderWeatherBar(data);
+        if (App._statSyncPending) {
+          App._weatherCurrentEffect = (data && data.effect) || null;
+          App._statSyncPending = false;
+        } else {
+          App._onWeatherChange(data, prevData ? prevData.effect : null);
+        }
+      });
       App.state.socket.on("news_updated", function (data) {
         var seen = parseInt(localStorage.getItem("mg_news_seen") || "0", 10);
         if (data && data.updatedAt && data.updatedAt > seen) {
@@ -1648,7 +1660,7 @@ const App = (function () {
   App.renderAdminBanner = function (data) {
     var el = document.getElementById("admin-banner");
     if (!el) return;
-    if (data && data.message) {
+    if (data && data.message && data.visible !== false) {
       el.innerHTML =
         '<div class="admin-banner-inner"><span class="admin-banner-icon">📢</span><span class="admin-banner-text">' +
         esc(data.message) +
@@ -1658,6 +1670,104 @@ const App = (function () {
       el.style.display = "none";
       el.innerHTML = "";
     }
+  };
+
+  App._weatherData = null;
+  App._weatherTimerInterval = null;
+  App._weatherClockOffset = 0;
+  App._statSyncPending = false;
+
+  App.renderWeatherBar = function (data) {
+    App._weatherData = data || null;
+    var el = document.getElementById("weather-bar");
+    if (!el) return;
+    if (!data || !data.id) {
+      el.style.display = "none";
+      el.innerHTML = "";
+      if (App._weatherTimerInterval) {
+        clearInterval(App._weatherTimerInterval);
+        App._weatherTimerInterval = null;
+      }
+      return;
+    }
+    var clockOffset = data.serverNow ? data.serverNow - Date.now() : 0;
+    App._weatherClockOffset = clockOffset;
+    var remaining = Math.max(
+      0,
+      (data.nextChangeAt || 0) - (Date.now() + clockOffset),
+    );
+    var timerStr = App._formatWeatherTimer(remaining);
+    el.innerHTML =
+      '<div class="weather-bar-inner">' +
+      '<span class="weather-bar-icon">' +
+      esc(data.icon) +
+      "</span>" +
+      '<div class="weather-bar-text">' +
+      '<div class="weather-bar-name">' +
+      esc(data.text) +
+      "</div>" +
+      '<div class="weather-bar-bonus">' +
+      esc(data.bonus) +
+      "</div>" +
+      "</div>" +
+      '<span class="weather-bar-timer" id="weather-countdown">' +
+      timerStr +
+      "</span>" +
+      "</div>";
+    el.style.display = "block";
+    if (App._weatherTimerInterval) clearInterval(App._weatherTimerInterval);
+    App._weatherTimerInterval = setInterval(function () {
+      if (!App._weatherData) return;
+      var rem = Math.max(
+        0,
+        (App._weatherData.nextChangeAt || 0) -
+          (Date.now() + (App._weatherClockOffset || 0)),
+      );
+      var el2 = document.getElementById("weather-countdown");
+      if (el2) el2.textContent = App._formatWeatherTimer(rem);
+    }, 1000);
+  };
+
+  App._formatWeatherTimer = function (ms) {
+    if (ms <= 0) return "zmiana...";
+    var totalSec = Math.ceil(ms / 1000);
+    var h = Math.floor(totalSec / 3600);
+    var m = Math.floor((totalSec % 3600) / 60);
+    var s = totalSec % 60;
+    return (h > 0 ? h + "h " : "") + (m > 0 || h > 0 ? m + "m " : "") + s + "s";
+  };
+
+  App._onWeatherChange = function (data, prevEffect) {
+    var char = App.state.character;
+    if (char) {
+      if (prevEffect) {
+        if (
+          prevEffect.type === "hunt_damage" &&
+          typeof char.damage === "number"
+        )
+          char.damage -= prevEffect.value;
+        if (
+          prevEffect.type === "hunt_defense" &&
+          typeof char.defense === "number"
+        )
+          char.defense -= prevEffect.value;
+      }
+      if (data && data.effect) {
+        if (data.effect.type === "hunt_damage")
+          char.damage = (char.damage || 0) + data.effect.value;
+        if (data.effect.type === "hunt_defense")
+          char.defense = (char.defense || 0) + data.effect.value;
+      }
+    }
+    App._weatherCurrentEffect = (data && data.effect) || null;
+    if (!char) return;
+    if (char.activity && char.activity.type === "hunting") {
+      App.renderMonsters();
+    }
+    if (App.state.currentSection === "farm") {
+      App.renderFarm && App.renderFarm();
+    }
+    App.updateCharacterUI(char);
   };
 
   App.onTickUpdate = function (data) {
@@ -1860,6 +1970,7 @@ const App = (function () {
   App.onStateSync = function (data) {
     const char = App.state.character;
     if (!char) return;
+    App._statSyncPending = true;
     if (data.level !== undefined) char.level = data.level;
     if (data.exp !== undefined) char.exp = data.exp;
     if (data.expNeeded !== undefined) char.expNeeded = data.expNeeded;
@@ -3113,7 +3224,7 @@ const App = (function () {
     if (!container) return;
     const token = localStorage.getItem("mg_token");
     try {
-      const [qRes, gqRes, dqRes, mqRes, aqRes] = await Promise.all([
+      const [qRes, gqRes, dqRes, mqRes, aqRes, eqRes] = await Promise.all([
         fetch("/api/game/quests", {
           headers: { Authorization: "Bearer " + token },
         }),
@@ -3127,6 +3238,9 @@ const App = (function () {
           headers: { Authorization: "Bearer " + token },
         }),
         fetch("/api/game/arena-quest", {
+          headers: { Authorization: "Bearer " + token },
+        }),
+        fetch("/api/game/expedition-quest", {
           headers: { Authorization: "Bearer " + token },
         }),
       ]);
@@ -3199,11 +3313,13 @@ const App = (function () {
       const gqData = gqRes.ok ? await gqRes.json() : null;
       const mqData = mqRes.ok ? await mqRes.json() : null;
       const aqData = aqRes.ok ? await aqRes.json() : null;
+      const eqData = eqRes.ok ? await eqRes.json() : null;
       container.innerHTML =
         regularHtml +
         App.buildGuardQuestHtml(gqData) +
         App.buildMineQuestHtml(mqData) +
         App.buildArenaQuestHtml(aqData) +
+        App.buildExpeditionQuestHtml(eqData) +
         App.buildDailyQuestHtml();
     } catch (e) {}
   };
@@ -3743,6 +3859,7 @@ const App = (function () {
     group: null,
     expedition: null,
     expeditionsLeft: undefined,
+    waitingGroups: [],
   };
   App._expeditionCountdownInterval = null;
   App._expCombatLog = [];
@@ -3798,7 +3915,12 @@ const App = (function () {
       const enemy = all[exp.phase] || all[all.length - 1] || "Potwór";
       const boss = !!exp.isBoss;
       const p1 = members[Math.floor(Math.random() * members.length)];
-      const p2 = members[Math.floor(Math.random() * members.length)];
+      const _p2pool = members.filter(function (m) {
+        return m !== p1;
+      });
+      const p2 = _p2pool.length
+        ? _p2pool[Math.floor(Math.random() * _p2pool.length)]
+        : null;
       const dmg = 15 + Math.floor(Math.random() * 120);
       const crit = 80 + Math.floor(Math.random() * 200);
       const pool = boss
@@ -3809,7 +3931,9 @@ const App = (function () {
             [p1 + " trafia w słaby punkt " + enemy + "!", "exp-cl-hit"],
             ["Krytyk! " + p1 + " zadaje " + crit + " obrażeń!", "exp-cl-hit"],
             [enemy + " ryczy z wściekłości!", ""],
-            [p1 + " i " + p2 + " atakują jednocześnie!", "exp-cl-hit"],
+            p2
+              ? [p1 + " i " + p2 + " atakują jednocześnie!", "exp-cl-hit"]
+              : ["Drużyna atakuje z flanki!", "exp-cl-hit"],
             [enemy + " odpala niszczycielski atak!", ""],
             [p1 + " blokuje cios " + enemy + "!", ""],
             ["Drużyna skupia całą siłę na " + enemy + "!", "exp-cl-hit"],
@@ -3830,7 +3954,9 @@ const App = (function () {
             [p1 + " wykonuje serię szybkich ciosów!", "exp-cl-hit"],
             [enemy + " kontratakuje — " + p1 + " unika!", ""],
             [p1 + " trafia " + enemy + " w słaby punkt!", "exp-cl-hit"],
-            [p1 + " i " + p2 + " otaczają " + enemy + "!", "exp-cl-hit"],
+            p2
+              ? [p1 + " i " + p2 + " otaczają " + enemy + "!", "exp-cl-hit"]
+              : [p1 + " blokuje " + enemy + " od przodu!", "exp-cl-hit"],
             [enemy + " próbuje uciec — drużyna blokuje drogę!", ""],
             [p1 + " zadaje cios w głowę " + enemy + "!", "exp-cl-hit"],
             [enemy + " jest zdezorientowany!", ""],
@@ -4012,6 +4138,27 @@ const App = (function () {
       App.state.character.inExpedition = false;
       App.state.character.activeGroupId = null;
       if (data.report) App.state.character.lastExpeditionReport = data.report;
+      if (data.rewards && App.state.character.userId) {
+        var _myR = data.rewards[App.state.character.userId];
+        if (_myR) {
+          App.state.character.gold =
+            (App.state.character.gold || 0) + (_myR.gold || 0);
+          if (_myR.newExp !== undefined) App.state.character.exp = _myR.newExp;
+          if (_myR.newLevel !== undefined)
+            App.state.character.level = _myR.newLevel;
+          if (_myR.items && App.state.character.inventory) {
+            for (var _ri = 0; _ri < _myR.items.length; _ri++) {
+              var _ritem = _myR.items[_ri];
+              var _inv = App.state.character.inventory;
+              var _ie = _inv.find(function (x) {
+                return x.itemId === _ritem.itemId;
+              });
+              if (_ie) _ie.quantity = (_ie.quantity || 0) + 1;
+              else _inv.push({ itemId: _ritem.itemId, quantity: 1 });
+            }
+          }
+        }
+      }
     }
     if (App._expeditionCountdownInterval) {
       clearInterval(App._expeditionCountdownInterval);
@@ -4148,6 +4295,28 @@ const App = (function () {
       App._expRepaintCombatLog();
       if (!App._expCombatLogTimeout) App._expCombatLogStart();
     }
+    if (st.group && st.group.autoStartAt) {
+      App._startAutoStartCountdown(st.group.autoStartAt);
+    } else if (App._autoStartCountdownInterval) {
+      clearInterval(App._autoStartCountdownInterval);
+      App._autoStartCountdownInterval = null;
+    }
+  };
+
+  App._autoStartCountdownInterval = null;
+  App._startAutoStartCountdown = function (autoStartAt) {
+    if (App._autoStartCountdownInterval)
+      clearInterval(App._autoStartCountdownInterval);
+    App._autoStartCountdownInterval = setInterval(function () {
+      var el = document.getElementById("exp-autostart-countdown");
+      if (!el) {
+        clearInterval(App._autoStartCountdownInterval);
+        App._autoStartCountdownInterval = null;
+        return;
+      }
+      var rem = Math.max(0, autoStartAt - Date.now());
+      el.textContent = Math.ceil(rem / 1000) + "s";
+    }, 250);
   };
 
   App._buildExpeditionPickerHTML = function (expeditionsLeft) {
@@ -4207,9 +4376,16 @@ const App = (function () {
     const expeditionsLeft = App._getExpeditionsLeft();
     let html = '<div class="exp-open-groups">';
     html += '<div class="exp-section-title">Dołącz do istniejącej grupy</div>';
-    const visible = (groups || []).filter(function (g) {
-      return g.memberIds.length < 3;
-    });
+    const visible = (groups || [])
+      .filter(function (g) {
+        return g.memberIds.length < 3;
+      })
+      .sort(function (a, b) {
+        if ((a.requiredLevel || 0) !== (b.requiredLevel || 0))
+          return (a.requiredLevel || 0) - (b.requiredLevel || 0);
+        return (a.createdAt || 0) - (b.createdAt || 0);
+      });
+    App._expeditionState.waitingGroups = visible;
     if (!visible.length) {
       html +=
         '<div style="color:var(--text3);font-size:0.83rem;padding:8px 0">Brak otwartych grup. Stwórz własną powyżej.</div>';
@@ -4309,6 +4485,14 @@ const App = (function () {
       }
     }
     html += "</div>";
+
+    if (group.autoStartAt) {
+      var remInit = Math.max(0, group.autoStartAt - Date.now());
+      html +=
+        '<div style="margin:10px 0;padding:8px 14px;background:rgba(192,132,252,0.1);border:1px solid rgba(192,132,252,0.3);border-radius:6px;font-size:0.85rem;color:var(--text2)">Wyprawa startuje automatycznie za <strong style="color:#c084fc" id="exp-autostart-countdown">' +
+        Math.ceil(remInit / 1000) +
+        "s</strong></div>";
+    }
 
     html += '<div class="exp-lobby-actions">';
     if (isLeader && isFull) {
@@ -4591,14 +4775,75 @@ const App = (function () {
   App._refreshGroupList = function (groups) {
     const st = App._expeditionState;
     st.waitingGroups = groups;
-    if (
-      !st.group &&
-      !st.expedition &&
-      App.state.currentSection === "expedition"
-    ) {
-      const listEl = document.querySelector(".exp-open-groups");
-      if (listEl) listEl.outerHTML = App._buildWaitingGroupsHTML(groups);
+    if (st.group || st.expedition || App.state.currentSection !== "expedition")
+      return;
+    const outerEl = document.querySelector(".exp-open-groups");
+    if (!outerEl) return;
+    const char = App.state.character;
+    const level = char ? char.level || 1 : 1;
+    const expeditionsLeft = App._getExpeditionsLeft();
+    const sorted = (groups || [])
+      .filter(function (g) {
+        return g.memberIds.length < 3;
+      })
+      .sort(function (a, b) {
+        if ((a.requiredLevel || 0) !== (b.requiredLevel || 0))
+          return (a.requiredLevel || 0) - (b.requiredLevel || 0);
+        return (a.createdAt || 0) - (b.createdAt || 0);
+      });
+    App._expeditionState.waitingGroups = sorted;
+    var listHtml;
+    if (!sorted.length) {
+      listHtml =
+        '<div style="color:var(--text3);font-size:0.83rem;padding:8px 0">Brak otwartych grup. Stwórz własną powyżej.</div>';
+    } else {
+      listHtml = '<div class="exp-group-list">';
+      for (var _gi = 0; _gi < sorted.length; _gi++) {
+        var g = sorted[_gi];
+        var canJoin = level >= (g.requiredLevel || 0) && expeditionsLeft > 0;
+        var bannedHere = (g.bannedUsers || []).some(function (b) {
+          return char && b.userId === char.userId;
+        });
+        var leaderName =
+          g.memberNames && g.leaderId ? g.memberNames[g.leaderId] || "?" : "?";
+        listHtml += '<div class="exp-group-row">';
+        listHtml +=
+          '<span class="exp-group-icon">' +
+          (g.expeditionIcon || "🗺") +
+          "</span>";
+        listHtml += '<div class="exp-group-info">';
+        listHtml +=
+          '<div class="exp-group-name">' + esc(g.expeditionName) + "</div>";
+        listHtml +=
+          '<div class="exp-group-members">' +
+          g.memberIds.length +
+          "/3 graczy · Poz. " +
+          (g.requiredLevel || "?") +
+          ' · <span style="color:var(--text2)">Lider: ' +
+          esc(leaderName) +
+          "</span></div>";
+        listHtml += "</div>";
+        if (bannedHere) {
+          listHtml +=
+            '<span style="font-size:0.78rem;color:var(--red)">Wyrzucony</span>';
+        } else if (!canJoin) {
+          listHtml +=
+            '<button class="btn btn-sm btn-secondary" disabled>' +
+            (level < (g.requiredLevel || 0) ? "Zbyt niski poziom" : "Limit") +
+            "</button>";
+        } else {
+          listHtml +=
+            '<button class="btn btn-sm btn-primary" onclick="App.joinExpeditionGroup(\'' +
+            g.id +
+            "')\">Dołącz</button>";
+        }
+        listHtml += "</div>";
+      }
+      listHtml += "</div>";
     }
+    var children = Array.from(outerEl.children);
+    for (var _ci = 1; _ci < children.length; _ci++) children[_ci].remove();
+    outerEl.insertAdjacentHTML("beforeend", listHtml);
   };
 
   App.createExpeditionGroup = async function (expeditionId) {
@@ -4627,6 +4872,53 @@ const App = (function () {
   };
 
   App.joinExpeditionGroup = async function (groupId) {
+    var g = (App._expeditionState.waitingGroups || []).find(function (x) {
+      return x.id === groupId;
+    });
+    if (g) {
+      var memberNames = g.memberNames || {};
+      var memberIds = g.memberIds || [];
+      var slotsHtml = "";
+      for (var si = 0; si < 3; si++) {
+        var memId = memberIds[si];
+        var isLeaderSlot = memId && memId === g.leaderId;
+        var slotLabel = isLeaderSlot
+          ? '<span style="color:var(--gold);font-size:0.75rem;margin-right:5px">♛ Lider</span>'
+          : '<span style="color:var(--text3);font-size:0.75rem;margin-right:5px">Slot ' +
+            (si + 1) +
+            "</span>";
+        var slotName = memId
+          ? '<span style="color:var(--text)">' +
+            esc(memberNames[memId] || "?") +
+            "</span>"
+          : '<span style="color:var(--text3);font-style:italic">Wolne miejsce</span>';
+        slotsHtml +=
+          '<div style="padding:5px 8px;background:var(--panel1);border-radius:3px">' +
+          slotLabel +
+          slotName +
+          "</div>";
+      }
+      var extraHtml =
+        '<div style="margin-top:12px;background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:12px 14px">' +
+        "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.92rem;margin-bottom:6px\">" +
+        (g.expeditionIcon || "🗺") +
+        " " +
+        esc(g.expeditionName) +
+        "</div>" +
+        '<div style="font-size:0.8rem;color:var(--text3);margin-bottom:10px">Wymagany poziom: <strong style="color:var(--text2)">' +
+        (g.requiredLevel || "?") +
+        "</strong></div>" +
+        '<div style="display:flex;flex-direction:column;gap:4px">' +
+        slotsHtml +
+        "</div>" +
+        "</div>";
+      var ok = await App.showConfirmAsync(
+        "Dołączyć do grupy?",
+        "Czy na pewno chcesz dołączyć do tej wyprawy?",
+        extraHtml,
+      );
+      if (!ok) return;
+    }
     const token = localStorage.getItem("mg_token");
     try {
       const res = await fetch("/api/expedition/join/" + groupId, {
@@ -5080,6 +5372,89 @@ const App = (function () {
     }
   };
 
+  App._BAG_RESOURCES = new Set([
+    "brylka_rudy",
+    "brylka_zlota",
+    "brylka_siarki",
+    "brylka_wegla",
+    "brylka_zelaza",
+    "brylka_czarnej_rudy",
+    "podpalka",
+    "spoiwo",
+    "magiczny_klejnot",
+    "element_bizuterii",
+    "zelazna_sztabka",
+    "czarny_ksztaltek",
+    "klamra",
+    "garbowana_skora",
+    "wzmacniana_skora",
+    "twarda_skora",
+  ]);
+  App._BAG_PLANTS = new Set([
+    "nasiona_jagod",
+    "nasiona_bagiennego_ziela",
+    "nasiona_czarnego_ziela",
+    "jagoda",
+    "bagienne_ziele",
+    "czarne_ziele",
+    "ziele_lecznicze",
+    "mech_lesny",
+    "jadowita_jagoda",
+    "korzenie_lecznicze",
+    "torfowiec",
+    "bagienne_kwiaty",
+    "korzenie_gorcze",
+    "gorska_lawenda",
+    "mglista_ros",
+    "cienistrawa",
+  ]);
+  App._BAG_INNE = new Set(["medal_bitewny", "prastary_zwoj", "zloty_puchar"]);
+
+  App._getBagCategory = function (itemId) {
+    if (
+      App.getWeaponById(itemId) ||
+      App.getArmorById(itemId) ||
+      App.getRingById(itemId) ||
+      App.getAmuletById(itemId) ||
+      App.getBeltById(itemId)
+    )
+      return "ekwipunek";
+    if (
+      (App.POTION_RECIPES && App.POTION_RECIPES[itemId]) ||
+      itemId === "wywar_zielarza" ||
+      itemId === "wywar_pogromcy"
+    )
+      return "mikstury";
+    if (App._BAG_RESOURCES.has(itemId)) return "surowce";
+    if (App._BAG_PLANTS.has(itemId)) return "rosliny";
+    if (App._BAG_INNE.has(itemId)) return "inne";
+    return "trofea";
+  };
+
+  App.setBagTab = function (tab) {
+    App.state._bagTab = tab;
+    App.renderBag();
+  };
+
+  App.getDefaultBagTab = function () {
+    return localStorage.getItem("mg_bag_default_tab") || "ekwipunek";
+  };
+
+  App.setDefaultBagTab = function (tab) {
+    var valid = [
+      "ekwipunek",
+      "mikstury",
+      "surowce",
+      "rosliny",
+      "trofea",
+      "inne",
+    ];
+    if (valid.indexOf(tab) === -1) tab = "ekwipunek";
+    localStorage.setItem("mg_bag_default_tab", tab);
+    App.state._bagTab = tab;
+    App.renderOptions();
+  };
+
   App.renderBag = function () {
     const char = App.state.character;
     if (!char) return;
@@ -5243,7 +5618,7 @@ const App = (function () {
           )
             return;
           const mat = gd.items ? gd.items[item.itemId] : null;
-          if (!mat || mat.noSell || mat.price <= 0) return;
+          if (!mat || mat.noSell || mat.noAutoSell || mat.price <= 0) return;
           const matPrice =
             char.skills && char.skills.negocjator
               ? Math.ceil(mat.price * 1.05)
@@ -5269,8 +5644,59 @@ const App = (function () {
       }
     }
 
-    if (inv.length === 0) {
-      invGrid.innerHTML = '<div class="inv-empty">Plecak jest pusty.</div>';
+    var bagTabsEl = document.getElementById("bag-tabs");
+    if (bagTabsEl) {
+      var _tabDefs = [
+        { id: "ekwipunek", label: "Ekwipunek" },
+        { id: "mikstury", label: "Mikstury" },
+        { id: "surowce", label: "Surowce" },
+        { id: "rosliny", label: "Rośliny" },
+        { id: "trofea", label: "Trofea" },
+        { id: "inne", label: "Inne" },
+      ];
+      var _tabCounts = {
+        ekwipunek: 0,
+        mikstury: 0,
+        surowce: 0,
+        rosliny: 0,
+        trofea: 0,
+        inne: 0,
+      };
+      inv.forEach(function (it) {
+        var c = App._getBagCategory(it.itemId);
+        if (_tabCounts[c] !== undefined) _tabCounts[c]++;
+      });
+      var _curTab = App.state._bagTab || "ekwipunek";
+      bagTabsEl.innerHTML = _tabDefs
+        .map(function (t) {
+          var active = t.id === _curTab;
+          return (
+            "<button onclick=\"App.setBagTab('" +
+            t.id +
+            '\')" style="padding:5px 11px;border-radius:4px;font-size:0.8rem;cursor:pointer;border:1px solid;' +
+            (active
+              ? "background:rgba(200,160,60,0.12);border-color:var(--gold);color:var(--gold);font-weight:600;"
+              : "background:var(--bg2);border-color:var(--border);color:var(--text2);") +
+            '">' +
+            t.label +
+            ' <span style="opacity:0.7">(' +
+            _tabCounts[t.id] +
+            ")</span></button>"
+          );
+        })
+        .join("");
+    }
+    var _activeTab = App.state._bagTab || "ekwipunek";
+    var filteredInv = inv.filter(function (it) {
+      return App._getBagCategory(it.itemId) === _activeTab;
+    });
+    if (filteredInv.length === 0) {
+      invGrid.innerHTML =
+        '<div class="inv-empty">' +
+        (inv.length === 0
+          ? "Plecak jest pusty."
+          : "Brak przedmiotów w tej kategorii.") +
+        "</div>";
       return;
     }
     const NOSELL_IDS = new Set([
@@ -5318,7 +5744,7 @@ const App = (function () {
       "pas_mistrza_kopalni",
       "pas_wladcy_bariery",
     ]);
-    invGrid.innerHTML = inv
+    invGrid.innerHTML = filteredInv
       .map((item) => {
         const wpn = App.getWeaponById(item.itemId);
         const arm = App.getArmorById(item.itemId);
@@ -5458,14 +5884,14 @@ const App = (function () {
               maxQty +
               '" style="width:48px;padding:2px 4px;font-size:0.75rem;background:var(--bg2);border:1px solid var(--border);border-radius:3px;color:var(--text);text-align:center">'
             : "") +
-          (!isPotion && !isNoSell && sellP > 0
+          (!isPotion && !isScroll && !isNoSell && sellP > 0
             ? '<button class="btn btn-xs btn-secondary" onclick="App.sellItem(\'' +
               item.itemId +
               "')\">Sprzedaj (" +
               sellP +
               " zł/szt)</button>"
             : "") +
-          (isPotion && sellP > 0
+          ((isPotion || isScroll) && sellP > 0
             ? '<button class="btn btn-xs btn-secondary" onclick="App.sellItem(\'' +
               item.itemId +
               "')\">Sprzedaj (" +
@@ -5750,6 +6176,45 @@ const App = (function () {
           ';outline:none;white-space:nowrap;flex-shrink:0">' +
           (stickyOn ? "Włączony" : "Wyłączony") +
           "</button>" +
+          "</div>"
+        );
+      })() +
+      (function () {
+        var defTab = App.getDefaultBagTab();
+        var tabDefs = [
+          ["ekwipunek", "Ekwipunek"],
+          ["mikstury", "Mikstury"],
+          ["surowce", "Surowce"],
+          ["rosliny", "Rośliny"],
+          ["trofea", "Trofea"],
+          ["inne", "Inne"],
+        ];
+        return (
+          '<div class="option-row" style="margin-top:10px;flex-wrap:wrap;gap:8px">' +
+          '<div class="option-info">' +
+          '<div class="option-name">Domyślna zakładka plecaka</div>' +
+          '<div class="option-desc">Zakładka otwierana domyślnie po wejściu do plecaka. Zapamiętywana na tym urządzeniu.</div>' +
+          "</div>" +
+          '<div style="display:flex;gap:4px;flex-wrap:wrap;flex-shrink:0">' +
+          tabDefs
+            .map(function (t) {
+              var active = defTab === t[0];
+              return (
+                "<button onclick=\"App.setDefaultBagTab('" +
+                t[0] +
+                '\')" style="padding:4px 10px;font-size:0.78rem;cursor:pointer;border-radius:20px;border:1px solid ' +
+                (active ? "var(--gold)" : "var(--border)") +
+                ";background:" +
+                (active ? "rgba(200,160,60,0.12)" : "transparent") +
+                ";color:" +
+                (active ? "var(--gold)" : "var(--text3)") +
+                ';outline:none;white-space:nowrap">' +
+                t[1] +
+                "</button>"
+              );
+            })
+            .join("") +
+          "</div>" +
           "</div>"
         );
       })() +
@@ -7420,6 +7885,84 @@ const App = (function () {
     var token = localStorage.getItem("mg_token");
     try {
       var res = await fetch("/api/game/arena-quest/claim", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.state.character = data.character || App.state.character;
+      App.fixServerTimestamps(App.state.character);
+      App.updateCharacterUI(App.state.character);
+      App.renderQuests();
+      App.showNotification(
+        "Nagroda odebrana! +" +
+          data.reward.exp +
+          " EXP, +" +
+          data.reward.gold +
+          " złota",
+        "success",
+      );
+      if (data.levelUps && data.levelUps > 0)
+        App.showNotification(
+          "Awans na poziom " + App.state.character.level + "!",
+          "levelup",
+        );
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.buildExpeditionQuestHtml = function (data) {
+    if (!data) return "";
+    var q = data.quest;
+    var char = App.state.character;
+    var dynExp = data.dynamicExp || (char ? char.level * 20 : 20);
+    var dynGold = data.dynamicGold || (char ? char.level * 15 : 15);
+    var inner;
+    if (!q) {
+      inner =
+        '<div class="all-quests-done" style="font-size:0.85rem">✦ Ukończyłeś wszystkie 10 zadań wypraw! ✦</div>';
+    } else {
+      var complete = data.isComplete;
+      inner =
+        '<div class="quest-desc">' +
+        esc(q.description || q.title) +
+        "</div>" +
+        '<div class="quest-reward"><span class="quest-reward-label">Nagroda:</span> <span class="quest-reward-val">+' +
+        dynExp +
+        ' EXP</span> <span class="quest-reward-val" style="color:var(--gold)">+' +
+        dynGold +
+        " złota</span></div>" +
+        (complete
+          ? '<button class="btn btn-primary" style="max-width:200px;margin-top:12px" onclick="App.claimExpeditionQuest()">Odbierz nagrodę</button>'
+          : "") +
+        '<div style="margin-top:8px;color:var(--text3);font-size:0.78rem">Ukończone: ' +
+        data.completedCount +
+        " / " +
+        data.totalQuests +
+        "</div>";
+    }
+    var glow = data.isComplete ? " quest-done-glow" : "";
+    return (
+      '<div class="quest-box' +
+      glow +
+      '" style="margin-top:16px">' +
+      '<span class="quest-type-badge expedition">Wyprawa</span>' +
+      '<div class="quest-title">' +
+      (q ? esc(q.title) : "Zadania wypraw") +
+      "</div>" +
+      inner +
+      "</div>"
+    );
+  };
+
+  App.claimExpeditionQuest = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/game/expedition-quest/claim", {
         method: "POST",
         headers: { Authorization: "Bearer " + token },
       });

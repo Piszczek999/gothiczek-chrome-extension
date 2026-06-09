@@ -31,7 +31,6 @@
         "scripts/ext.js",
         "scripts/helper.js",
         "scripts/systems/hunt.js",
-        "scripts/systems/bag.js",
         "scripts/systems/gold.js",
         "scripts/systems/timers.js",
         "scripts/systems/automation.js",

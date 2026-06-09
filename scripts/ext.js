@@ -1,15 +1,18 @@
 let socket;
 let token;
 
+const SECOND = 1000;
+const MINUTE = SECOND * 60;
+const HOUR = MINUTE * 60;
+
 class ExtensionController {
   constructor() {
-    this.hunt = new HuntSystem(this);
-    this.bag = new BagSystem(this);
-    this.gold = new GoldSystem(this);
-    this.timers = new TimersSystem(this);
-    this.automation = new AutomationSystem(this);
-    this.shop = new ShopSystem(this);
-    this.arena = new ArenaRewardsSystem(this);
+    this.hunt = new HuntSystem();
+    this.gold = new GoldSystem();
+    this.timers = new TimersSystem();
+    this.automation = new AutomationSystem();
+    this.shop = new ShopSystem();
+    this.arena = new ArenaRewardsSystem();
   }
 
   async init() {
@@ -21,7 +24,6 @@ class ExtensionController {
     await fetchFarm();
 
     this.hunt.init();
-    this.bag.init();
     this.gold.init();
     this.timers.init();
     this.automation.init();
@@ -54,6 +56,62 @@ async function fetchFarm() {
   App.state.farmFetchTime = Date.now();
 }
 
-const SECOND = 1000;
-const MINUTE = SECOND * 60;
-const HOUR = MINUTE * 60;
+async function generateCampRaport() {
+  async function fetchCampMembers() {
+    const res = await fetch("/api/camps/state", {
+      headers: { Authorization: "Bearer " + token },
+    });
+    if (!res.ok) {
+      console.error(res);
+      return;
+    }
+    const data = await res.json();
+    return data.camps.new.members;
+  }
+
+  async function fetchRanking() {
+    const res = await fetch("/api/game/ranking");
+    if (!res.ok) {
+      console.error(res);
+      return;
+    }
+    return await res.json();
+  }
+
+  function getWeaponByName(name) {
+    return App.state.gameData.weapons.find((w) => w.name === name);
+  }
+  function getArmorByName(name) {
+    return App.state.gameData.armors.find((a) => a.name === name);
+  }
+  function getAmuletByName(name) {
+    return App.state.gameData.amulets.find((a) => a.name === name);
+  }
+  function getBeltByName(name) {
+    return App.state.gameData.belts.find((b) => b.name === name);
+  }
+  function getRingByName(name) {
+    return App.state.gameData.rings.find((r) => r.name === name);
+  }
+
+  const members = await fetchCampMembers();
+  const rankingPlayers = await fetchRanking();
+
+  return members.map((m) => {
+    const r = rankingPlayers.find((p) => p.name === m.charName);
+    return {
+      campReputation: m.campReputation,
+      charName: m.charName,
+      joinedAt: m.joinedAt,
+      level: m.level,
+      strength: m.strength,
+      amulet: getWeaponByName(r.equippedWeaponName)?.damage || 0,
+      amulet: getAmuletByName(r.equippedAmuletName)?.damageBonus || 0,
+      armor: getArmorByName(r.equippedArmorName)?.defense || 0,
+      belt: getBeltByName(r.equippedBeltName)?.damageBonus || 0,
+      ring: getRingByName(r.equippedRingName)?.damageBonus || 0,
+      gold: r.gold,
+      exp: r.exp,
+    };
+  });
+}
