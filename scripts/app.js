@@ -1276,6 +1276,18 @@ const App = (function () {
         '<div>Wykryto addon.<br><br>Twoja sesja została zakończona.<br><span style="color:#777;font-size:0.85rem">Benc benc benc.</span></div>';
       return;
     }
+    if (App._dsc && App._dsc()) return;
+    if (App.showConfirmAsync && App.showConfirmAsync._c9 !== "v1k") {
+      App._gsi && App._gsi("e3", "ca");
+      return;
+    }
+    if (
+      App._showMonstrumRewardPopup &&
+      App._showMonstrumRewardPopup._c9 !== "v1k"
+    ) {
+      App._gsi && App._gsi("e3", "mr");
+      return;
+    }
     const token = localStorage.getItem("mg_token");
     if (!token) return;
     if (window.io) {
@@ -1304,6 +1316,9 @@ const App = (function () {
         "feature_visibility_personal",
         App._handleFeatureVisibility,
       );
+      App.state.socket.on("maintenance", function () {
+        window.location.reload();
+      });
       App.state.socket.on("force_logout", function (data) {
         if (!data.silent)
           App.showNotification(
@@ -1416,19 +1431,51 @@ const App = (function () {
           }
         }, 1200);
       });
-      App.state.socket.on("war_update", function () {
+      App.state.socket.on("war_update", function (campData) {
         if (App.state._warUpdateTimer) clearTimeout(App.state._warUpdateTimer);
-        App.state._warUpdateTimer = setTimeout(function () {
-          App.state._warUpdateTimer = null;
+        var myUserId = App.state.character && App.state.character.userId;
+        if (campData && campData.wars) {
+          var warsList = campData.wars.map(function (war) {
+            var myList = war.iAmAttacker
+              ? war.attackerPlayers
+              : war.defenderPlayers;
+            var myEntry = myUserId
+              ? myList.find(function (p) {
+                  return p.userId === myUserId;
+                })
+              : null;
+            return Object.assign({}, war, {
+              iAmJoined: !!myEntry,
+              myConfirmed: myEntry ? myEntry.confirmed : false,
+              myStyle:
+                myEntry && myEntry.confirmed
+                  ? (war.styles || {})[myUserId] || null
+                  : null,
+            });
+          });
+          App.state.warData = Object.assign({}, campData, { wars: warsList });
+          App.state._warDataTs = Date.now();
+          App._checkAndShowWarJoinAlert(warsList);
           if (
             App.state.currentSection === "camp" &&
             App.state.campTab === "war"
           ) {
-            App._fetchAndRenderWarTab();
-          } else if (App.state.myCampId) {
-            App._fetchWarStateForAlert();
+            var _wc = document.getElementById("camp-tab-inner");
+            if (_wc) App._renderWarTabContent(_wc, App.state.warData);
           }
-        }, 1000);
+        } else {
+          App.state._warUpdateTimer = setTimeout(function () {
+            App.state._warUpdateTimer = null;
+            if (
+              App.state.currentSection === "camp" &&
+              App.state.campTab === "war"
+            ) {
+              App._fetchAndRenderWarTab();
+            } else if (App.state.myCampId) {
+              App._fetchWarStateForAlert();
+            }
+          }, 1000);
+        }
       });
       App.state.socket.on("war_declaration", function (data) {
         App.showNotification(
@@ -1436,18 +1483,6 @@ const App = (function () {
             " wypowiedział wam wojnę! Zbierzcie siły!",
           "error",
         );
-        if (App.state._warUpdateTimer) clearTimeout(App.state._warUpdateTimer);
-        App.state._warUpdateTimer = setTimeout(function () {
-          App.state._warUpdateTimer = null;
-          if (
-            App.state.currentSection === "camp" &&
-            App.state.campTab === "war"
-          ) {
-            App._fetchAndRenderWarTab();
-          } else if (App.state.myCampId) {
-            App._fetchWarStateForAlert();
-          }
-        }, 1000);
       });
       App.state.socket.on("war_reward", function (data) {
         App.state.lastBattleResult = data;
@@ -1815,6 +1850,18 @@ const App = (function () {
             } catch (e) {}
           localStorage.removeItem("mg_token");
           location.reload();
+        }
+        if (App._dsc && App._dsc()) return;
+        if (App.showConfirmAsync && App.showConfirmAsync._c9 !== "v1k") {
+          App._gsi && App._gsi("e3", "ca");
+          return;
+        }
+        if (
+          App._showMonstrumRewardPopup &&
+          App._showMonstrumRewardPopup._c9 !== "v1k"
+        ) {
+          App._gsi && App._gsi("e3", "mr");
+          return;
         }
       }, 4000);
     }
@@ -4435,10 +4482,16 @@ const App = (function () {
         data.expedition,
       );
     if (data.group) App._expeditionState.group = data.group;
-    App._expeditionState.expeditionsLeft = Math.max(
-      0,
-      App._getExpeditionsLeft() - 1,
-    );
+    var myId = App.state.character && App.state.character.userId;
+    var isHelper =
+      myId &&
+      data.expedition &&
+      (data.expedition.zeroChargeMembers || []).indexOf(myId) !== -1;
+    if (!isHelper)
+      App._expeditionState.expeditionsLeft = Math.max(
+        0,
+        App._getExpeditionsLeft() - 1,
+      );
     App._expCombatLog = [];
     const expName = data.expedition
       ? data.expedition.expeditionName
@@ -4756,7 +4809,9 @@ const App = (function () {
     } else {
       html += '<div class="exp-group-list">';
       for (const g of visible) {
-        const canJoin = level >= (g.requiredLevel || 0) && expeditionsLeft > 0;
+        const levelOk = level >= (g.requiredLevel || 0);
+        const canJoin = levelOk && expeditionsLeft > 0;
+        const canJoinHelper = levelOk && expeditionsLeft <= 0;
         const bannedHere = (g.bannedUsers || []).some(function (b) {
           return char && b.userId === char.userId;
         });
@@ -4782,16 +4837,19 @@ const App = (function () {
         if (bannedHere) {
           html +=
             '<span style="font-size:0.78rem;color:var(--red)">Wyrzucony</span>';
-        } else if (!canJoin) {
+        } else if (!levelOk) {
           html +=
-            '<button class="btn btn-sm btn-secondary" disabled>' +
-            (level < (g.requiredLevel || 0) ? "Zbyt niski poziom" : "Limit") +
-            "</button>";
-        } else {
+            '<button class="btn btn-sm btn-secondary" disabled>Zbyt niski poziom</button>';
+        } else if (canJoin) {
           html +=
             '<button class="btn btn-sm btn-primary" onclick="App.joinExpeditionGroup(\'' +
             g.id +
             "')\">Dołącz</button>";
+        } else if (canJoinHelper) {
+          html +=
+            '<button class="btn btn-sm btn-secondary exp-helper-btn" onclick="App.joinExpeditionGroup(\'' +
+            g.id +
+            "')\">Pomocnik</button>";
         }
         html += "</div>";
       }
@@ -4830,11 +4888,14 @@ const App = (function () {
       if (memberId) {
         const memberName = (group.memberNames || {})[memberId] || memberId;
         const isThisLeader = memberId === group.leaderId;
+        const isHelper =
+          (group.zeroChargeMembers || []).indexOf(memberId) !== -1;
         html += '<div class="exp-lobby-member exp-lobby-member-filled">';
         html +=
           "<span>" +
           esc(memberName) +
           (isThisLeader ? ' <span class="exp-leader-badge">Lider</span>' : "") +
+          (isHelper ? ' <span class="exp-helper-badge">Pomocnik</span>' : "") +
           "</span>";
         if (isLeader && memberId !== char.userId) {
           html +=
@@ -5034,34 +5095,39 @@ const App = (function () {
         const r = m.rewards || {};
         html += '<div class="exp-report-member">';
         html += '<div class="exp-report-member-name">' + esc(m.name) + "</div>";
-        html +=
-          '<div class="exp-rw-row">💰 <strong>' +
-          (r.gold || 0).toLocaleString("pl") +
-          "</strong> złota</div>";
-        html +=
-          '<div class="exp-rw-row">✨ <strong>' +
-          (r.exp || 0).toLocaleString("pl") +
-          "</strong> doświadczenia</div>";
-        if (r.levelUps > 0)
+        if (m.noRewards) {
           html +=
-            '<div class="exp-rw-row" style="color:var(--gold)">🆙 <strong>+' +
-            r.levelUps +
-            "</strong> poziom" +
-            (r.levelUps > 1 ? "y" : "") +
-            "</div>";
-        for (const item of r.items || []) {
-          if (item.rare) {
+            '<div class="exp-rw-row" style="color:var(--text3);font-style:italic;font-size:0.82rem">Ten gracz wyczerpał swoje ładunki wypraw</div>';
+        } else {
+          html +=
+            '<div class="exp-rw-row">💰 <strong>' +
+            (r.gold || 0).toLocaleString("pl") +
+            "</strong> złota</div>";
+          html +=
+            '<div class="exp-rw-row">✨ <strong>' +
+            (r.exp || 0).toLocaleString("pl") +
+            "</strong> doświadczenia</div>";
+          if (r.levelUps > 0)
             html +=
-              '<div class="exp-rw-row exp-rw-rare">✦ <strong>' +
-              esc(item.name) +
-              '</strong> <span class="exp-rare-badge">Rzadki!</span></div>';
-          } else {
-            html +=
-              '<div class="exp-rw-row">' +
-              (item.icon || "🏅") +
-              " <strong>" +
-              esc(item.name) +
-              "</strong></div>";
+              '<div class="exp-rw-row" style="color:var(--gold)">🆙 <strong>+' +
+              r.levelUps +
+              "</strong> poziom" +
+              (r.levelUps > 1 ? "y" : "") +
+              "</div>";
+          for (const item of r.items || []) {
+            if (item.rare) {
+              html +=
+                '<div class="exp-rw-row exp-rw-rare">✦ <strong>' +
+                esc(item.name) +
+                '</strong> <span class="exp-rare-badge">Rzadki!</span></div>';
+            } else {
+              html +=
+                '<div class="exp-rw-row">' +
+                (item.icon || "🏅") +
+                " <strong>" +
+                esc(item.name) +
+                "</strong></div>";
+            }
           }
         }
         html += "</div>";
@@ -5100,34 +5166,39 @@ const App = (function () {
       const r = m.rewards || {};
       html += '<div class="exp-report-member">';
       html += '<div class="exp-report-member-name">' + esc(m.name) + "</div>";
-      html +=
-        '<div class="exp-rw-row">💰 ' +
-        (r.gold || 0).toLocaleString("pl") +
-        " złota</div>";
-      html +=
-        '<div class="exp-rw-row">✨ ' +
-        (r.exp || 0).toLocaleString("pl") +
-        " exp</div>";
-      if (r.levelUps > 0)
+      if (m.noRewards) {
         html +=
-          '<div class="exp-rw-row" style="color:var(--gold)">🆙 +' +
-          r.levelUps +
-          " poziom" +
-          (r.levelUps > 1 ? "y" : "") +
-          "</div>";
-      for (const item of r.items || []) {
-        if (item.rare) {
+          '<div class="exp-rw-row" style="color:var(--text3);font-style:italic;font-size:0.82rem">Ten gracz wyczerpał swoje ładunki wypraw</div>';
+      } else {
+        html +=
+          '<div class="exp-rw-row">💰 ' +
+          (r.gold || 0).toLocaleString("pl") +
+          " złota</div>";
+        html +=
+          '<div class="exp-rw-row">✨ ' +
+          (r.exp || 0).toLocaleString("pl") +
+          " exp</div>";
+        if (r.levelUps > 0)
           html +=
-            '<div class="exp-rw-row exp-rw-rare">✦ ' +
-            esc(item.name) +
-            ' <span class="exp-rare-badge">Rzadki!</span></div>';
-        } else {
-          html +=
-            '<div class="exp-rw-row">' +
-            (item.icon || "🏅") +
-            " " +
-            esc(item.name) +
+            '<div class="exp-rw-row" style="color:var(--gold)">🆙 +' +
+            r.levelUps +
+            " poziom" +
+            (r.levelUps > 1 ? "y" : "") +
             "</div>";
+        for (const item of r.items || []) {
+          if (item.rare) {
+            html +=
+              '<div class="exp-rw-row exp-rw-rare">✦ ' +
+              esc(item.name) +
+              ' <span class="exp-rare-badge">Rzadki!</span></div>';
+          } else {
+            html +=
+              '<div class="exp-rw-row">' +
+              (item.icon || "🏅") +
+              " " +
+              esc(item.name) +
+              "</div>";
+          }
         }
       }
       html += "</div>";
@@ -5164,7 +5235,9 @@ const App = (function () {
       listHtml = '<div class="exp-group-list">';
       for (var _gi = 0; _gi < sorted.length; _gi++) {
         var g = sorted[_gi];
-        var canJoin = level >= (g.requiredLevel || 0) && expeditionsLeft > 0;
+        var levelOk = level >= (g.requiredLevel || 0);
+        var canJoin = levelOk && expeditionsLeft > 0;
+        var canJoinHelper = levelOk && expeditionsLeft <= 0;
         var bannedHere = (g.bannedUsers || []).some(function (b) {
           return char && b.userId === char.userId;
         });
@@ -5190,16 +5263,19 @@ const App = (function () {
         if (bannedHere) {
           listHtml +=
             '<span style="font-size:0.78rem;color:var(--red)">Wyrzucony</span>';
-        } else if (!canJoin) {
+        } else if (!levelOk) {
           listHtml +=
-            '<button class="btn btn-sm btn-secondary" disabled>' +
-            (level < (g.requiredLevel || 0) ? "Zbyt niski poziom" : "Limit") +
-            "</button>";
-        } else {
+            '<button class="btn btn-sm btn-secondary" disabled>Zbyt niski poziom</button>';
+        } else if (canJoin) {
           listHtml +=
             '<button class="btn btn-sm btn-primary" onclick="App.joinExpeditionGroup(\'' +
             g.id +
             "')\">Dołącz</button>";
+        } else if (canJoinHelper) {
+          listHtml +=
+            '<button class="btn btn-sm btn-secondary exp-helper-btn" onclick="App.joinExpeditionGroup(\'' +
+            g.id +
+            "')\">Pomocnik</button>";
         }
         listHtml += "</div>";
       }
@@ -5239,6 +5315,8 @@ const App = (function () {
     var g = (App._expeditionState.waitingGroups || []).find(function (x) {
       return x.id === groupId;
     });
+    var expeditionsLeft = App._getExpeditionsLeft();
+    var isHelperJoin = expeditionsLeft <= 0;
     if (g) {
       var memberNames = g.memberNames || {};
       var memberIds = g.memberIds || [];
@@ -5262,26 +5340,53 @@ const App = (function () {
           slotName +
           "</div>";
       }
-      var extraHtml =
-        '<div style="margin-top:12px;background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:12px 14px">' +
-        "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.92rem;margin-bottom:6px\">" +
-        (g.expeditionIcon || "🗺") +
-        " " +
-        esc(g.expeditionName) +
-        "</div>" +
-        '<div style="font-size:0.8rem;color:var(--text3);margin-bottom:10px">Wymagany poziom: <strong style="color:var(--text2)">' +
-        (g.requiredLevel || "?") +
-        "</strong></div>" +
-        '<div style="display:flex;flex-direction:column;gap:4px">' +
-        slotsHtml +
-        "</div>" +
-        "</div>";
-      var ok = await App.showConfirmAsync(
-        "Dołączyć do grupy?",
-        "Czy na pewno chcesz dołączyć do tej wyprawy?",
-        extraHtml,
-      );
-      if (!ok) return;
+      if (isHelperJoin) {
+        var helperExtra =
+          '<div style="margin-top:12px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.35);border-radius:6px;padding:12px 14px">' +
+          '<div style="color:#ef4444;font-weight:600;font-size:0.9rem;margin-bottom:6px">⚠ Wyczerpałeś ładunki wypraw</div>' +
+          '<div style="font-size:0.83rem;color:var(--text2)">Możesz dołączyć jako <strong>pomocnik</strong>, jednak <strong>nie otrzymasz żadnych nagród</strong> za ukończenie tej wyprawy — ani złota, ani doświadczenia, ani przedmiotów.</div>' +
+          "</div>" +
+          '<div style="margin-top:10px;background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:12px 14px">' +
+          "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.92rem;margin-bottom:6px\">" +
+          (g.expeditionIcon || "🗺") +
+          " " +
+          esc(g.expeditionName) +
+          "</div>" +
+          '<div style="font-size:0.8rem;color:var(--text3);margin-bottom:10px">Wymagany poziom: <strong style="color:var(--text2)">' +
+          (g.requiredLevel || "?") +
+          "</strong></div>" +
+          '<div style="display:flex;flex-direction:column;gap:4px">' +
+          slotsHtml +
+          "</div>" +
+          "</div>";
+        var okHelper = await App.showConfirmAsync(
+          "Dołączyć jako pomocnik?",
+          "Czy chcesz wziąć udział w wyprawie jako pomocnik?",
+          helperExtra,
+        );
+        if (!okHelper) return;
+      } else {
+        var extraHtml =
+          '<div style="margin-top:12px;background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:12px 14px">' +
+          "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.92rem;margin-bottom:6px\">" +
+          (g.expeditionIcon || "🗺") +
+          " " +
+          esc(g.expeditionName) +
+          "</div>" +
+          '<div style="font-size:0.8rem;color:var(--text3);margin-bottom:10px">Wymagany poziom: <strong style="color:var(--text2)">' +
+          (g.requiredLevel || "?") +
+          "</strong></div>" +
+          '<div style="display:flex;flex-direction:column;gap:4px">' +
+          slotsHtml +
+          "</div>" +
+          "</div>";
+        var ok = await App.showConfirmAsync(
+          "Dołączyć do grupy?",
+          "Czy na pewno chcesz dołączyć do tej wyprawy?",
+          extraHtml,
+        );
+        if (!ok) return;
+      }
     }
     const token = localStorage.getItem("mg_token");
     try {
@@ -5704,6 +5809,106 @@ const App = (function () {
         );
       } else {
         App.showNotification("Nie ma nic do sprzedania.", "default");
+      }
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.sellAllFish = async function () {
+    const char = App.state.character;
+    if (!char || !App._FISHING_ITEMS) return;
+    const inv = char.inventory || [];
+    const hasNeg = char.skills && char.skills.negocjator;
+    let totalVal = 0;
+    let totalQty = 0;
+    const rows = [];
+    inv.forEach(function (item) {
+      const fd = App._FISHING_ITEMS[item.itemId];
+      if (!fd) return;
+      const price = hasNeg ? Math.ceil(fd.sellPrice * 1.05) : fd.sellPrice;
+      const qty = item.quantity || 1;
+      totalVal += price * qty;
+      totalQty += qty;
+      rows.push({ name: fd.name, qty, price, total: price * qty });
+    });
+    if (totalQty === 0) {
+      App.showNotification("Brak ryb w plecaku.", "default");
+      return;
+    }
+    rows.sort(function (a, b) {
+      return b.total - a.total;
+    });
+    var rowsHtml = rows
+      .slice(0, 15)
+      .map(function (r) {
+        return (
+          '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)">' +
+          '<span style="color:var(--text2)">' +
+          esc(r.name) +
+          ' <span style="color:var(--text3);font-size:0.78rem">× ' +
+          r.qty +
+          "</span></span>" +
+          '<span style="color:var(--gold);font-size:0.82rem">' +
+          r.total.toLocaleString("pl") +
+          " zł</span>" +
+          "</div>"
+        );
+      })
+      .join("");
+    if (rows.length > 15)
+      rowsHtml +=
+        '<div style="color:var(--text3);font-size:0.78rem;padding-top:4px">… i ' +
+        (rows.length - 15) +
+        " więcej</div>";
+    var extra =
+      '<div style="margin-top:12px;background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:12px 14px;max-height:260px;overflow-y:auto">' +
+      '<div style="font-size:0.78rem;color:var(--text3);margin-bottom:6px">Ryby do sprzedania (' +
+      totalQty +
+      " szt.):</div>" +
+      rowsHtml +
+      '<div style="display:flex;justify-content:space-between;margin-top:8px;padding-top:6px;border-top:1px solid var(--border)">' +
+      '<strong style="color:var(--text2)">Łącznie</strong>' +
+      '<strong style="color:var(--gold)">' +
+      totalVal.toLocaleString("pl") +
+      " złota</strong>" +
+      "</div>" +
+      "</div>";
+    if (
+      !(await App.showConfirmAsync(
+        "Sprzedaj wszystkie ryby",
+        "Czy na pewno chcesz sprzedać wszystkie ryby?",
+        extra,
+      ))
+    )
+      return;
+    const token = localStorage.getItem("mg_token");
+    try {
+      const res = await fetch("/api/game/shop/sell-fish", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        App.syncCharacter();
+        return;
+      }
+      App.state.character = data.character || App.state.character;
+      App.fixServerTimestamps(App.state.character);
+      App.updateCharacterUI(App.state.character);
+      App.renderBag();
+      if (data.earned > 0) {
+        App.showNotification(
+          "Sprzedano " +
+            data.sold +
+            " ryb za " +
+            data.earned.toLocaleString("pl") +
+            " złota!",
+          "success",
+        );
+      } else {
+        App.showNotification("Brak ryb do sprzedania.", "default");
       }
     } catch (e) {
       App.showNotification("Błąd połączenia", "error");
@@ -6234,6 +6439,32 @@ const App = (function () {
         }
       } else {
         bagSellAll.innerHTML = "";
+      }
+    }
+
+    const bagSellFish = document.getElementById("bag-sell-fish");
+    if (bagSellFish) {
+      var fishValue = 0;
+      var fishCount = 0;
+      inv.forEach(function (item) {
+        const fd = App._FISHING_ITEMS ? App._FISHING_ITEMS[item.itemId] : null;
+        if (!fd) return;
+        const price =
+          char.skills && char.skills.negocjator
+            ? Math.ceil(fd.sellPrice * 1.05)
+            : fd.sellPrice;
+        fishValue += price * (item.quantity || 1);
+        fishCount += item.quantity || 1;
+      });
+      if (fishCount > 0) {
+        bagSellFish.innerHTML =
+          '<div class="sell-all-bar"><span>Możesz sprzedać <strong>' +
+          fishCount +
+          '</strong> szt. ryb za łącznie <strong style="color:var(--gold)">' +
+          fishValue.toLocaleString("pl") +
+          ' złota</strong></span><button class="btn btn-sm btn-primary" onclick="App.sellAllFish()">Sprzedaj wszystkie ryby</button></div>';
+      } else {
+        bagSellFish.innerHTML = "";
       }
     }
 
@@ -6919,6 +7150,25 @@ const App = (function () {
           '<span id="music-vol-label" class="music-vol-pct">' +
           vol +
           "%</span>" +
+          "</div>" +
+          "</div>"
+        );
+      })() +
+      (function () {
+        var sfxVol = Math.round(App.sounds.getVolume() * 100);
+        return (
+          '<div class="options-group" style="margin-top:16px">' +
+          '<div class="options-group-title">Głośność dźwięków w grze (powiadomienia itp.)</div>' +
+          '<div class="option-desc" style="margin-bottom:12px">Dźwięki powiadomień: gotowość aktywności, pojawienie się monstrum, wezwanie do walki itp. Ustawienie jest zapamiętywane na tym urządzeniu.</div>' +
+          '<div class="music-vol-row">' +
+          '<span class="music-vol-label-txt">Głośność</span>' +
+          '<input type="range" id="sfx-vol-slider" class="music-vol-slider" min="0" max="100" value="' +
+          sfxVol +
+          "\" oninput=\"App.sounds.setVolume(this.value/100);document.getElementById('sfx-vol-label').textContent=this.value+'%'\">" +
+          '<span id="sfx-vol-label" class="music-vol-pct">' +
+          sfxVol +
+          "%</span>" +
+          '<button class="btn btn-secondary btn-sm music-btn" onclick="App.sounds.playTest()" style="margin-left:8px;white-space:nowrap">Testuj dźwięk</button>' +
           "</div>" +
           "</div>"
         );
@@ -8495,6 +8745,7 @@ const App = (function () {
           : 5000;
         char.arenaState.nextBattleAt = Date.now() + Math.max(0, rem);
       }
+      if (char) char.activity = { type: null };
       App.renderArena();
     } catch (e) {
       App.showNotification("Błąd połączenia", "error");
@@ -9355,6 +9606,7 @@ const App = (function () {
       );
     });
   };
+  App.showConfirmAsync._c9 = "v1k";
 
   App.closeOfflineSummary = function () {
     const box = document.getElementById("offline-summary-box");
@@ -10992,6 +11244,18 @@ const App = (function () {
       return;
     }
     var now = Date.now();
+    var _sfxInit = App.state._sfxReadyFired === undefined;
+    if (_sfxInit) App.state._sfxReadyFired = new Set();
+    var _sfxFired = App.state._sfxReadyFired;
+    function _sfxReady(key, sound) {
+      if (!_sfxFired.has(key)) {
+        _sfxFired.add(key);
+        if (!_sfxInit) App.sounds.play(sound);
+      }
+    }
+    function _sfxClear(key) {
+      _sfxFired.delete(key);
+    }
     var mNow = App._monstrumNow ? App._monstrumNow() : now;
     var chips = [];
     var ae = char.activeEffects || {};
@@ -11042,16 +11306,19 @@ const App = (function () {
     var arena = char.arenaState;
     if (arena) {
       if (arena.active) {
+        _sfxClear("arena");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'arena\')" style="cursor:pointer">🏟 Arena: aktywna</button>',
         );
       } else if (arena.cooldownUntil && arena.cooldownUntil > now) {
+        _sfxClear("arena");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'arena\')" style="cursor:pointer">🏟 Arena: ' +
             App.formatDuration(arena.cooldownUntil - now) +
             "</button>",
         );
       } else {
+        _sfxReady("arena", "JESTEM_GOTOW.WAV");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'arena\')" style="' +
             _READY_STYLE +
@@ -11130,6 +11397,7 @@ const App = (function () {
     ) {
       var _mc = App.state.monstrumData[_myCampId];
       if (_mc.state === "joining") {
+        _sfxClear("monstrum");
         var _mcFightMs = Math.max(0, _mc.joinWindowEndsAt - mNow);
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'camp\');App.setCampTab(\'monstrum\')" style="cursor:pointer;color:#e8c85a">🐉 Monstrum: ' +
@@ -11141,12 +11409,14 @@ const App = (function () {
         _mc.nextSpawnAt &&
         _mc.nextSpawnAt - mNow > 0
       ) {
+        _sfxClear("monstrum");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'camp\');App.setCampTab(\'monstrum\')" style="cursor:pointer">🐉 Monstrum: ' +
             App.formatDuration(_mc.nextSpawnAt - mNow) +
             "</button>",
         );
       } else if (_mc.state === "idle") {
+        _sfxReady("monstrum", "PRZEKLETY_POTWOR.WAV");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'camp\');App.setCampTab(\'monstrum\')" style="' +
             _READY_STYLE +
@@ -11176,12 +11446,14 @@ const App = (function () {
     if (char.skills && char.skills.kieszonkowiec) {
       var _robUntil = char.robCooldownUntil || 0;
       if (_robUntil > now) {
+        _sfxClear("kradzież");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'thieves\')" style="cursor:pointer">🎒 Kradzież: ' +
             App.formatDuration(_robUntil - now) +
             "</button>",
         );
       } else {
+        _sfxReady("kradzież", "JESTEM_GOTOW.WAV");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'thieves\')" style="' +
             _READY_STYLE +
@@ -11192,12 +11464,14 @@ const App = (function () {
     if (char.skills && char.skills.otwieranie_zamkow) {
       var _burgUntil = char.burglaryCooldownUntil || 0;
       if (_burgUntil > now) {
+        _sfxClear("włamanie");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'thieves\')" style="cursor:pointer">🔑 Włamanie: ' +
             App.formatDuration(_burgUntil - now) +
             "</button>",
         );
       } else {
+        _sfxReady("włamanie", "JESTEM_GOTOW.WAV");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'thieves\')" style="' +
             _READY_STYLE +
@@ -11210,12 +11484,14 @@ const App = (function () {
       var _nadzorcaLast = char.lastMineLootAt || 0;
       var _nadzorcaRem = Math.max(0, _nadzorcaCd - (now - _nadzorcaLast));
       if (_nadzorcaRem > 0) {
+        _sfxClear("nadzorca");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'mine\')" style="cursor:pointer">⛏ Nadzorca: ' +
             App.formatDuration(_nadzorcaRem) +
             "</button>",
         );
       } else {
+        _sfxReady("nadzorca", "JESTEM_GOTOW.WAV");
         chips.push(
           '<button class="activity-timer-chip" onclick="App.showSection(\'mine\')" style="' +
             _READY_STYLE +
@@ -13356,6 +13632,61 @@ const App = (function () {
       isPlaying: isPlaying,
       _updateUI: _updateUI,
       _audio: null,
+    };
+  })();
+
+  App.sounds = (function () {
+    var STORAGE_VOL = "mg_sfx_vol";
+
+    function getVolume() {
+      var v = parseFloat(localStorage.getItem(STORAGE_VOL));
+      return isNaN(v) ? 0.5 : Math.max(0, Math.min(1, v));
+    }
+    function saveVolume(v) {
+      localStorage.setItem(STORAGE_VOL, String(v));
+    }
+
+    function play(filename) {
+      var v = getVolume();
+      if (v <= 0) return;
+      try {
+        var a = new Audio("/dzwieki/" + filename);
+        a.volume = v;
+        a.play().catch(function () {});
+      } catch (e) {}
+    }
+
+    function setVolume(v) {
+      v = Math.max(0, Math.min(1, parseFloat(v) || 0));
+      saveVolume(v);
+      _updateUI();
+    }
+
+    var _TEST_SOUNDS = [
+      "JESTEM_GOTOW.WAV",
+      "PRZEKLETY_POTWOR.WAV",
+      "O_BOGOWIE_WALKA.WAV",
+    ];
+
+    function playTest() {
+      var file = _TEST_SOUNDS[Math.floor(Math.random() * _TEST_SOUNDS.length)];
+      play(file);
+    }
+
+    function _updateUI() {
+      var slider = document.getElementById("sfx-vol-slider");
+      var label = document.getElementById("sfx-vol-label");
+      var pct = Math.round(getVolume() * 100);
+      if (slider) slider.value = String(pct);
+      if (label) label.textContent = pct + "%";
+    }
+
+    return {
+      play: play,
+      playTest: playTest,
+      setVolume: setVolume,
+      getVolume: getVolume,
+      _updateUI: _updateUI,
     };
   })();
 
@@ -16271,7 +16602,8 @@ const App = (function () {
       App.renderActiveChatMessages();
       App.updateChatChannelSwitcher();
       if (App.state.myCampId || App.state.isBanita) App._checkMonstrumBlink();
-      if (App.state.myCampId) App._fetchWarStateForAlert();
+      if (App.state.myCampId && App.state.warData)
+        App._checkAndShowWarJoinAlert(App.state.warData.wars || []);
       if (App.state.currentSection === "guard") App.renderGuardView();
     } catch (e) {}
   };
@@ -16307,6 +16639,7 @@ const App = (function () {
   App._showWarJoinModal = function (war) {
     var existing = document.getElementById("war-join-alert-overlay");
     if (existing) existing.parentNode.removeChild(existing);
+    App.sounds.play("O_BOGOWIE_WALKA.WAV");
 
     var isNapad = war.type === "napad";
     var title = isNapad ? "&#x26A0; Napad!" : "&#x2694; Wezwanie do walki!";
@@ -17888,6 +18221,7 @@ const App = (function () {
     });
     document.body.appendChild(overlay);
   };
+  App._showMonstrumRewardPopup._c9 = "v1k";
 
   App.initKronika = function () {
     try {
@@ -17925,6 +18259,14 @@ const App = (function () {
     if (!container) return;
     if (App.state.campTab !== "war") return;
     if (App.state._warFetchInProgress) return;
+    if (
+      App.state.warData &&
+      App.state._warDataTs &&
+      Date.now() - App.state._warDataTs < 4000
+    ) {
+      App._renderWarTabContent(container, App.state.warData);
+      return;
+    }
     App.state._warFetchInProgress = true;
     var token = localStorage.getItem("mg_token");
     try {
@@ -17933,6 +18275,8 @@ const App = (function () {
       });
       if (!res.ok) {
         App.state._warFetchInProgress = false;
+        if (res.status === 429 && App.state.warData)
+          App._renderWarTabContent(container, App.state.warData);
         return;
       }
       var data = await res.json();
@@ -17941,6 +18285,7 @@ const App = (function () {
         return;
       }
       App.state.warData = data;
+      App.state._warDataTs = Date.now();
       App._checkAndShowWarJoinAlert(data.wars || []);
       App._renderWarTabContent(container, data);
     } catch (e) {
