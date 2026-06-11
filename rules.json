@@ -10,5 +10,16 @@
       "urlFilter": "**/js/app.js",
       "resourceTypes": ["script"]
     }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "urlFilter": "**/js/security.js",
+      "resourceTypes": ["script"]
+    }
   }
 ]

@@ -62,7 +62,7 @@ class GoldSystem {
         return;
 
       const itemInfo = App.state.gameData.items[item.itemId];
-      if (itemInfo?.noSell) return;
+      if (!itemInfo || itemInfo?.noSell || !itemInfo.price) return;
 
       const sellPrice = App.state.character.skills.negocjator
         ? Math.ceil(itemInfo.price * 1.05)

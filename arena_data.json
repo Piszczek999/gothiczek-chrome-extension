@@ -2,6 +2,7 @@
   {
     "oppNumber": 1,
     "oppName": "Wrzód",
+    "oppScore": 30,
     "gold": 10,
     "items": [
       {
@@ -13,6 +14,7 @@
   {
     "oppNumber": 2,
     "oppName": "Świstak",
+    "oppScore": 37,
     "gold": 10,
     "items": [
       {
@@ -24,6 +26,7 @@
   {
     "oppNumber": 3,
     "oppName": "Rączka",
+    "oppScore": 44,
     "gold": 10,
     "items": [
       {
@@ -35,6 +38,7 @@
   {
     "oppNumber": 4,
     "oppName": "Snaf",
+    "oppScore": 50,
     "gold": 11,
     "items": [
       {
@@ -46,6 +50,7 @@
   {
     "oppNumber": 5,
     "oppName": "Fisk",
+    "oppScore": 57,
     "gold": 11,
     "items": [
       {
@@ -57,6 +62,7 @@
   {
     "oppNumber": 6,
     "oppName": "Dexter",
+    "oppScore": 64,
     "gold": 11,
     "items": [
       {
@@ -68,6 +74,7 @@
   {
     "oppNumber": 7,
     "oppName": "Bloodwyn",
+    "oppScore": 71,
     "gold": 11,
     "items": [
       {
@@ -79,6 +86,7 @@
   {
     "oppNumber": 8,
     "oppName": "Lefty",
+    "oppScore": 77,
     "gold": 11,
     "items": [
       {
@@ -90,6 +98,7 @@
   {
     "oppNumber": 9,
     "oppName": "Mordrag",
+    "oppScore": 84,
     "gold": 12,
     "items": [
       {
@@ -101,6 +110,7 @@
   {
     "oppNumber": 10,
     "oppName": "Nek",
+    "oppScore": 91,
     "gold": 12,
     "items": [
       {
@@ -112,6 +122,7 @@
   {
     "oppNumber": 11,
     "oppName": "Dusty",
+    "oppScore": 98,
     "gold": 12,
     "items": [
       {
@@ -123,6 +134,7 @@
   {
     "oppNumber": 12,
     "oppName": "Graham",
+    "oppScore": 104,
     "gold": 12,
     "items": [
       {
@@ -134,6 +146,7 @@
   {
     "oppNumber": 13,
     "oppName": "Gravo",
+    "oppScore": 111,
     "gold": 12,
     "items": [
       {
@@ -145,6 +158,7 @@
   {
     "oppNumber": 14,
     "oppName": "Buster",
+    "oppScore": 118,
     "gold": 13,
     "items": [
       {
@@ -156,6 +170,7 @@
   {
     "oppNumber": 15,
     "oppName": "Cipher",
+    "oppScore": 125,
     "gold": 13,
     "items": [
       {
@@ -167,6 +182,7 @@
   {
     "oppNumber": 16,
     "oppName": "Rod",
+    "oppScore": 131,
     "gold": 13,
     "items": [
       {
@@ -178,6 +194,7 @@
   {
     "oppNumber": 17,
     "oppName": "Wilk",
+    "oppScore": 138,
     "gold": 13,
     "items": [
       {
@@ -189,6 +206,7 @@
   {
     "oppNumber": 18,
     "oppName": "Cord",
+    "oppScore": 145,
     "gold": 13,
     "items": [
       {
@@ -200,6 +218,7 @@
   {
     "oppNumber": 19,
     "oppName": "Sentenza",
+    "oppScore": 152,
     "gold": 14,
     "items": [
       {
@@ -211,6 +230,7 @@
   {
     "oppNumber": 20,
     "oppName": "Sylvio",
+    "oppScore": 158,
     "gold": 14,
     "items": [
       {
@@ -222,6 +242,7 @@
   {
     "oppNumber": 21,
     "oppName": "Bullit",
+    "oppScore": 165,
     "gold": 14,
     "items": [
       {
@@ -233,6 +254,7 @@
   {
     "oppNumber": 22,
     "oppName": "Diego",
+    "oppScore": 172,
     "gold": 14,
     "items": [
       {
@@ -244,6 +266,7 @@
   {
     "oppNumber": 23,
     "oppName": "Lester",
+    "oppScore": 179,
     "gold": 14,
     "items": [
       {
@@ -255,6 +278,7 @@
   {
     "oppNumber": 24,
     "oppName": "Milten",
+    "oppScore": 185,
     "gold": 15,
     "items": [
       {
@@ -266,6 +290,7 @@
   {
     "oppNumber": 25,
     "oppName": "Gorn",
+    "oppScore": 192,
     "gold": 15,
     "items": [
       {
@@ -277,6 +302,7 @@
   {
     "oppNumber": 26,
     "oppName": "Cavalorn",
+    "oppScore": 199,
     "gold": 15,
     "items": [
       {
@@ -288,6 +314,7 @@
   {
     "oppNumber": 27,
     "oppName": "Lares",
+    "oppScore": 206,
     "gold": 15,
     "items": [
       {
@@ -299,6 +326,7 @@
   {
     "oppNumber": 28,
     "oppName": "Lee",
+    "oppScore": 212,
     "gold": 15,
     "items": [
       {
@@ -310,6 +338,7 @@
   {
     "oppNumber": 29,
     "oppName": "Torlof",
+    "oppScore": 219,
     "gold": 16,
     "items": [
       {
@@ -321,6 +350,7 @@
   {
     "oppNumber": 30,
     "oppName": "Bennet",
+    "oppScore": 226,
     "gold": 16,
     "items": [
       {
@@ -332,6 +362,7 @@
   {
     "oppNumber": 31,
     "oppName": "Jarvis",
+    "oppScore": 233,
     "gold": 16,
     "items": [
       {
@@ -343,6 +374,7 @@
   {
     "oppNumber": 32,
     "oppName": "Onar",
+    "oppScore": 239,
     "gold": 16,
     "items": [
       {
@@ -354,6 +386,7 @@
   {
     "oppNumber": 33,
     "oppName": "Lobart",
+    "oppScore": 246,
     "gold": 16,
     "items": [
       {
@@ -365,6 +398,7 @@
   {
     "oppNumber": 34,
     "oppName": "Akil",
+    "oppScore": 253,
     "gold": 17,
     "items": [
       {
@@ -376,6 +410,7 @@
   {
     "oppNumber": 35,
     "oppName": "Sekob",
+    "oppScore": 260,
     "gold": 17,
     "items": [
       {
@@ -387,6 +422,7 @@
   {
     "oppNumber": 36,
     "oppName": "Matteo",
+    "oppScore": 266,
     "gold": 17,
     "items": [
       {
@@ -398,6 +434,7 @@
   {
     "oppNumber": 37,
     "oppName": "Thorben",
+    "oppScore": 273,
     "gold": 17,
     "items": [
       {
@@ -409,6 +446,7 @@
   {
     "oppNumber": 38,
     "oppName": "Bosper",
+    "oppScore": 280,
     "gold": 17,
     "items": [
       {
@@ -420,6 +458,7 @@
   {
     "oppNumber": 39,
     "oppName": "Harad",
+    "oppScore": 287,
     "gold": 18,
     "items": [
       {
@@ -431,6 +470,7 @@
   {
     "oppNumber": 40,
     "oppName": "Constantino",
+    "oppScore": 293,
     "gold": 18,
     "items": [
       {
@@ -442,6 +482,7 @@
   {
     "oppNumber": 41,
     "oppName": "Zuris",
+    "oppScore": 293,
     "gold": 18,
     "items": [
       {
@@ -453,6 +494,7 @@
   {
     "oppNumber": 42,
     "oppName": "Ignaz",
+    "oppScore": 301,
     "gold": 18,
     "items": [
       {
@@ -464,6 +506,7 @@
   {
     "oppNumber": 43,
     "oppName": "Coragon",
+    "oppScore": 310,
     "gold": 18,
     "items": [
       {
@@ -475,6 +518,7 @@
   {
     "oppNumber": 44,
     "oppName": "Kardif",
+    "oppScore": 318,
     "gold": 19,
     "items": [
       {
@@ -486,6 +530,7 @@
   {
     "oppNumber": 45,
     "oppName": "Valentino",
+    "oppScore": 326,
     "gold": 19,
     "items": [
       {
@@ -497,6 +542,7 @@
   {
     "oppNumber": 46,
     "oppName": "Moe",
+    "oppScore": 334,
     "gold": 19,
     "items": [
       {
@@ -508,6 +554,7 @@
   {
     "oppNumber": 47,
     "oppName": "Regis",
+    "oppScore": 343,
     "gold": 19,
     "items": [
       {
@@ -519,6 +566,7 @@
   {
     "oppNumber": 48,
     "oppName": "Hanna",
+    "oppScore": 351,
     "gold": 19,
     "items": [
       {
@@ -530,6 +578,7 @@
   {
     "oppNumber": 49,
     "oppName": "Sarah",
+    "oppScore": 359,
     "gold": 20,
     "items": [
       {
@@ -541,6 +590,7 @@
   {
     "oppNumber": 50,
     "oppName": "Rupert",
+    "oppScore": 367,
     "gold": 20,
     "items": [
       {
@@ -556,6 +606,7 @@
   {
     "oppNumber": 51,
     "oppName": "Pablo",
+    "oppScore": 376,
     "gold": 20,
     "items": [
       {
@@ -567,6 +618,7 @@
   {
     "oppNumber": 52,
     "oppName": "Canthar",
+    "oppScore": 384,
     "gold": 20,
     "items": [
       {
@@ -578,6 +630,7 @@
   {
     "oppNumber": 53,
     "oppName": "Fernando",
+    "oppScore": 392,
     "gold": 20,
     "items": [
       {
@@ -589,6 +642,7 @@
   {
     "oppNumber": 54,
     "oppName": "Lutero",
+    "oppScore": 400,
     "gold": 21,
     "items": [
       {
@@ -600,6 +654,7 @@
   {
     "oppNumber": 55,
     "oppName": "Martin",
+    "oppScore": 409,
     "gold": 21,
     "items": [
       {
@@ -611,6 +666,7 @@
   {
     "oppNumber": 56,
     "oppName": "Skip",
+    "oppScore": 417,
     "gold": 21,
     "items": [
       {
@@ -622,6 +678,7 @@
   {
     "oppNumber": 57,
     "oppName": "Jorgen",
+    "oppScore": 425,
     "gold": 21,
     "items": [
       {
@@ -633,6 +690,7 @@
   {
     "oppNumber": 58,
     "oppName": "Hokurn",
+    "oppScore": 433,
     "gold": 21,
     "items": [
       {
@@ -644,6 +702,7 @@
   {
     "oppNumber": 59,
     "oppName": "Grimes",
+    "oppScore": 442,
     "gold": 22,
     "items": [
       {
@@ -655,6 +714,7 @@
   {
     "oppNumber": 60,
     "oppName": "Talbin",
+    "oppScore": 450,
     "gold": 22,
     "items": [
       {
@@ -666,6 +726,7 @@
   {
     "oppNumber": 61,
     "oppName": "Gaan",
+    "oppScore": 458,
     "gold": 22,
     "items": [
       {
@@ -677,6 +738,7 @@
   {
     "oppNumber": 62,
     "oppName": "Bilgot",
+    "oppScore": 466,
     "gold": 22,
     "items": [
       {
@@ -688,6 +750,7 @@
   {
     "oppNumber": 63,
     "oppName": "Lord Andre",
+    "oppScore": 475,
     "gold": 22,
     "items": [
       {
@@ -699,6 +762,7 @@
   {
     "oppNumber": 64,
     "oppName": "Lord Hagen",
+    "oppScore": 483,
     "gold": 23,
     "items": [
       {
@@ -710,6 +774,7 @@
   {
     "oppNumber": 65,
     "oppName": "Lothar",
+    "oppScore": 491,
     "gold": 23,
     "items": [
       {
@@ -721,6 +786,7 @@
   {
     "oppNumber": 66,
     "oppName": "Girion",
+    "oppScore": 500,
     "gold": 23,
     "items": [
       {
@@ -732,6 +798,7 @@
   {
     "oppNumber": 67,
     "oppName": "Garond",
+    "oppScore": 508,
     "gold": 23,
     "items": [
       {
@@ -743,6 +810,7 @@
   {
     "oppNumber": 68,
     "oppName": "Angar",
+    "oppScore": 516,
     "gold": 23,
     "items": [
       {
@@ -754,6 +822,7 @@
   {
     "oppNumber": 69,
     "oppName": "Hosh-Pak",
+    "oppScore": 524,
     "gold": 24,
     "items": [
       {
@@ -765,6 +834,7 @@
   {
     "oppNumber": 70,
     "oppName": "Ur-Shak",
+    "oppScore": 533,
     "gold": 24,
     "items": [
       {
@@ -776,10 +846,143 @@
   {
     "oppNumber": 71,
     "oppName": "Gomez",
+    "oppScore": 541,
     "gold": 24,
     "items": [
       {
         "itemId": "brylka_rudy",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 72,
+    "oppName": "Thorus",
+    "oppScore": 549,
+    "gold": 24,
+    "items": [
+      {
+        "itemId": "brylka_rudy",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 73,
+    "oppName": "Kruk",
+    "oppScore": 557,
+    "gold": 24,
+    "items": [
+      {
+        "itemId": "brylka_rudy",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 74,
+    "oppName": "Cor Kalom",
+    "oppScore": 566,
+    "gold": 25,
+    "items": [
+      {
+        "itemId": "brylka_rudy",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 75,
+    "oppName": "Cor Angar",
+    "oppScore": 574,
+    "gold": 25,
+    "items": [
+      {
+        "itemId": "brylka_rudy",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 76,
+    "oppName": "Corristo",
+    "oppScore": 574,
+    "gold": 25,
+    "items": [
+      {
+        "itemId": "brylka_rudy",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 77,
+    "oppName": "Y'Berion",
+    "oppScore": 578,
+    "gold": 25,
+    "items": [
+      {
+        "itemId": "brylka_rudy",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 78,
+    "oppName": "Saturas",
+    "oppScore": 582,
+    "gold": 25,
+    "items": [
+      {
+        "itemId": "brylka_rudy",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 79,
+    "oppName": "Nefarius",
+    "oppScore": 587,
+    "gold": 26,
+    "items": [
+      {
+        "itemId": "brylka_rudy",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 80,
+    "oppName": "Riordian",
+    "oppScore": 591,
+    "gold": 26,
+    "items": [
+      {
+        "itemId": "brylka_rudy",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 81,
+    "oppName": "Cronos",
+    "oppScore": 595,
+    "gold": 26,
+    "items": [
+      {
+        "itemId": "brylka_siarki",
+        "qty": 1
+      }
+    ]
+  },
+  {
+    "oppNumber": 82,
+    "oppName": "Myxir",
+    "oppScore": 599,
+    "gold": 26,
+    "items": [
+      {
+        "itemId": "brylka_siarki",
         "qty": 1
       }
     ]

@@ -37,6 +37,7 @@ const App = (function () {
     arenaRankingData: [],
     arenaRankingPage: 1,
     tavernMessages: [],
+    tavernWhispers: [],
     tavernRanks: {},
     tavernChatAutoScroll: true,
     prisonData: [],
@@ -54,6 +55,7 @@ const App = (function () {
     campTab: "members",
     campData: null,
     myCampId: null,
+    isBanita: false,
     monstrumData: null,
     _monstrumTimer: null,
     _monstrumServerOffset: 0,
@@ -69,7 +71,14 @@ const App = (function () {
     lastBattleResult: null,
     _warJoinAlertShown: new Set(),
     _bagTab: localStorage.getItem("mg_bag_default_tab") || "ekwipunek",
+    _fishingNextCastAt: null,
+    _fishingRecentCatches: [],
+    _fishingTab: "main",
+    _fishingBaitExpiresAt: 0,
+    _fishingAnglersTimer: null,
   };
+
+  const _featVis = { expedition: false, fishing: false, cooking: false };
 
   App.POTION_RECIPES = {
     mikstura_lowcy: {
@@ -222,6 +231,58 @@ const App = (function () {
     "Arcymistrz Zbieractwa",
     "Legendarny Zielarz",
     "Bóg Zielarstwa",
+  ];
+  App.FISHING_LEVEL_NAMES = [
+    "",
+    "Nowicjusz Wędkarski",
+    "Wędkarz",
+    "Wędkarz",
+    "Wędkarz",
+    "Rybak",
+    "Rybak",
+    "Rybak",
+    "Rybak",
+    "Rybak",
+    "Doświadczony Rybak",
+    "Doświadczony Rybak",
+    "Doświadczony Rybak",
+    "Doświadczony Rybak",
+    "Doświadczony Rybak",
+    "Starszy Rybak",
+    "Starszy Rybak",
+    "Starszy Rybak",
+    "Starszy Rybak",
+    "Starszy Rybak",
+    "Mistrz Wędkarstwa",
+    "Mistrz Wędkarstwa",
+    "Mistrz Wędkarstwa",
+    "Mistrz Wędkarstwa",
+    "Mistrz Wędkarstwa",
+    "Wielki Wędkarz",
+    "Wielki Wędkarz",
+    "Wielki Wędkarz",
+    "Wielki Wędkarz",
+    "Wielki Wędkarz",
+    "Arcymistrz Wędkarski",
+    "Arcymistrz Wędkarski",
+    "Arcymistrz Wędkarski",
+    "Arcymistrz Wędkarski",
+    "Arcymistrz Wędkarski",
+    "Łowca Głębin",
+    "Łowca Głębin",
+    "Łowca Głębin",
+    "Łowca Głębin",
+    "Łowca Głębin",
+    "Mistrz Sieci",
+    "Mistrz Sieci",
+    "Mistrz Sieci",
+    "Mistrz Sieci",
+    "Mistrz Sieci",
+    "Pan Jezior",
+    "Pan Jezior",
+    "Pan Jezior",
+    "Pan Jezior",
+    "Pan Jezior",
   ];
 
   App.SEED_DEFINITIONS = {
@@ -498,6 +559,8 @@ const App = (function () {
           if (App.state.currentSection === "hunt") App.renderMonsters();
           if (App.state.currentSection === "red-lantern")
             App.renderRedLantern();
+          if (App.state.currentSection === "barber") App.renderBarber();
+          if (App.state.currentSection === "fishing") App.renderFishingView();
         }
       }
     } catch (e) {}
@@ -705,7 +768,12 @@ const App = (function () {
       const data = await res.json();
       App.state.character = data.character || data;
       App.fixServerTimestamps(App.state.character);
-      App._applyExpeditionVisibility(!!App.state.character.expeditionVisible);
+      _featVis.expedition = !!App.state.character.expeditionVisible;
+      _featVis.fishing = !!App.state.character.fishingVisible;
+      _featVis.cooking = !!App.state.character.cookingVisible;
+      App._applyExpeditionVisibility();
+      App._applyFishingVisibility();
+      App._applyCookingVisibility();
       if (data.offlineEvents && data.offlineEvents.length > 0) {
         App.showOfflineSummary(data.offlineEvents);
       }
@@ -773,6 +841,12 @@ const App = (function () {
         return;
       }
       App.state.character = data.character || data;
+      _featVis.expedition = !!App.state.character.expeditionVisible;
+      _featVis.fishing = !!App.state.character.fishingVisible;
+      _featVis.cooking = !!App.state.character.cookingVisible;
+      App._applyExpeditionVisibility();
+      App._applyFishingVisibility();
+      App._applyCookingVisibility();
       App.showXardasDialog();
     } catch (e) {
       errEl.textContent = "Błąd połączenia z serwerem";
@@ -854,6 +928,7 @@ const App = (function () {
 
   App.enterGame = function () {
     App.showScreen("game-screen");
+    App._loadWhispers();
     App.loadCraftingRecipes();
     App._prefetchCampState();
 
@@ -870,6 +945,16 @@ const App = (function () {
         }) || App.FORAGING_AREAS[0];
       App.state.foragingLocalCycleStart =
         Date.now() - (_fArea.cycleDurationMs - _char.activity.remainingMs);
+    }
+    if (_char && _char.activity && _char.activity.type === "fishing") {
+      App.state._fishingNextCastAt =
+        Date.now() +
+        Math.max(
+          0,
+          _char.activity.nextCastIn !== undefined
+            ? _char.activity.nextCastIn
+            : 60000,
+        );
     }
     App.updateCharacterUI(_char);
     App.connectSocket();
@@ -915,6 +1000,33 @@ const App = (function () {
           "#foraging-container .foraging-remaining",
         );
         if (cycRem) cycRem.textContent = App.formatDuration(remaining);
+      }
+      if (
+        char.activity &&
+        char.activity.type === "fishing" &&
+        App.state._fishingNextCastAt
+      ) {
+        var _fishRem2 = Math.max(0, App.state._fishingNextCastAt - Date.now());
+        var _fishPct2 = Math.min(
+          100,
+          Math.round((1 - _fishRem2 / 60000) * 100),
+        );
+        var _fishFill = document.querySelector(
+          "#activity-display .fishing-cast-fill",
+        );
+        if (_fishFill) _fishFill.style.width = _fishPct2 + "%";
+        var _fishRemEl = document.querySelector(
+          "#activity-display .fishing-cast-remaining",
+        );
+        if (_fishRemEl) _fishRemEl.textContent = App.formatDuration(_fishRem2);
+        var _fishFill2 = document.querySelector(
+          "#fishing-container .fishing-cast-fill",
+        );
+        if (_fishFill2) _fishFill2.style.width = _fishPct2 + "%";
+        var _fishCd = document.querySelector(
+          "#fishing-container .fishing-cast-countdown",
+        );
+        if (_fishCd) _fishCd.textContent = App.formatDuration(_fishRem2);
       }
       if (
         char.activity &&
@@ -968,13 +1080,40 @@ const App = (function () {
           }
         }
       }
+      if (
+        char.activity &&
+        char.activity.type === "cooking" &&
+        char.activity.cookEndTime
+      ) {
+        var ckRemMs2 = Math.max(0, char.activity.cookEndTime - Date.now());
+        var actCkRem = document.getElementById("cooking-act-remaining");
+        if (actCkRem) actCkRem.textContent = App.formatDuration(ckRemMs2);
+        var ckRec2 =
+          App._COOKING_RECIPES && App._COOKING_RECIPES[char.activity.recipeId];
+        var ckTotal2 = ckRec2 ? ckRec2.cookTimeMs : 1;
+        var ckPct2 = Math.max(
+          0,
+          Math.min(100, Math.round((1 - ckRemMs2 / ckTotal2) * 100)),
+        );
+        var actCkFill = document.querySelector(
+          "#activity-display .alchemy-progress-fill",
+        );
+        if (actCkFill) actCkFill.style.width = ckPct2 + "%";
+        var ckTimerEl = document.getElementById("cooking-timer");
+        if (ckTimerEl)
+          ckTimerEl.textContent = "Pozostało: " + _fmtCookMs(ckRemMs2);
+      }
       if (App.state.currentSection === "quests") {
         var dqTimer = document.getElementById("dq-timer");
         if (dqTimer) {
           var dqRem = App.msUntilMidnight();
           if (dqRem <= 0) {
-            App.renderQuests();
+            if (!App.state._dqMidnightRendered) {
+              App.state._dqMidnightRendered = true;
+              App.renderQuests();
+            }
           } else {
+            App.state._dqMidnightRendered = false;
             dqTimer.textContent = App.formatDuration(dqRem);
           }
         }
@@ -1184,6 +1323,7 @@ const App = (function () {
           App._updateActivityTimers();
         }
         App.updateCharacterUI(App.state.character);
+        if (App.state.currentSection === "barber") App.renderBarber();
         App.showNotification(
           "Zostałeś okradziony przez " +
             esc(data.robberName) +
@@ -1193,6 +1333,8 @@ const App = (function () {
           "error",
         );
       });
+      App.state.socket.on("fishing_cast", App.onFishingCast);
+      App.state.socket.on("cooking_complete", App.onCookingComplete);
       App.state.socket.on("hunt_interrupted", function (data) {
         var char = App.state.character;
         if (char) char.activity = { type: null };
@@ -1227,11 +1369,16 @@ const App = (function () {
         App._checkMonstrumBlink();
         if (
           App.state.currentSection === "camp" &&
-          App.state.campTab === "monstrum" &&
-          App.state.myCampId
+          App.state.campTab === "monstrum"
         ) {
-          var cont = document.getElementById("camp-tab-inner");
-          if (cont) App._fetchAndRenderMonstrum(cont, App.state.myCampId);
+          var _effCampId =
+            App.state.myCampId || (App.state.isBanita ? "bandit" : null);
+          if (_effCampId) {
+            var cont =
+              document.getElementById("camp-tab-inner") ||
+              document.getElementById("bandit-monstrum-inner");
+            if (cont) App._fetchAndRenderMonstrum(cont, _effCampId);
+          }
         }
       });
       App.state.socket.on("admin_banner", function (data) {
@@ -1354,7 +1501,8 @@ const App = (function () {
           App.state._monstrumServerOffset = data.serverNow - Date.now();
         }
         App.state.monstrumData = data;
-        var myCampId = App.state.myCampId;
+        var myCampId =
+          App.state.myCampId || (App.state.isBanita ? "bandit" : null);
         if (myCampId && data[myCampId] && data[myCampId].state === "joining") {
           var myUid = App.state.character && App.state.character.userId;
           var alreadyIn =
@@ -1380,7 +1528,9 @@ const App = (function () {
         App._updateActivityTimers();
       });
       App.state.socket.on("monstrum_monster_appeared", function (data) {
-        if (App.state.myCampId && App.state.myCampId === data.campId) {
+        var effectiveCampId =
+          App.state.myCampId || (App.state.isBanita ? "bandit" : null);
+        if (effectiveCampId && effectiveCampId === data.campId) {
           App.state.campMonsterBlink = true;
           var btn = document.getElementById("nav-camp");
           if (btn) btn.classList.add("ticket-unread");
@@ -1417,6 +1567,16 @@ const App = (function () {
       App.state.socket.on("tavern_muted", App.onTavernMuted);
       App.state.socket.on("tavern_error", function (data) {
         if (data && data.error) App.showNotification(data.error, "error");
+        var _inp = document.getElementById("tavern-msg-input");
+        if (_inp && App.state._lastChatInput)
+          _inp.value = App.state._lastChatInput;
+      });
+      App.state.socket.on("whisper_received", App.onWhisperReceived);
+      App.state.socket.on("whisper_error", function (data) {
+        if (data && data.error) App.showNotification(data.error, "error");
+        var _inp = document.getElementById("tavern-msg-input");
+        if (_inp && App.state._lastChatInput)
+          _inp.value = App.state._lastChatInput;
       });
 
       App.state.socket.on("camp_chat_state", App.onCampChatState);
@@ -1424,6 +1584,9 @@ const App = (function () {
       App.state.socket.on("camp_message_deleted", App.onCampMessageDeleted);
       App.state.socket.on("camp_chat_error", function (data) {
         if (data && data.error) App.showNotification(data.error, "error");
+        var _inp = document.getElementById("tavern-msg-input");
+        if (_inp && App.state._lastChatInput)
+          _inp.value = App.state._lastChatInput;
       });
       App.state.socket.on("titles_data", function (data) {
         App.state.titlesData = data;
@@ -1991,6 +2154,16 @@ const App = (function () {
           App.state.foragingLocalCycleStart = data.activity.cycleStartTime;
         }
       }
+      if (data.activity && data.activity.type === "fishing") {
+        App.state._fishingNextCastAt =
+          Date.now() +
+          Math.max(
+            0,
+            data.activity.nextCastIn !== undefined
+              ? data.activity.nextCastIn
+              : 60000,
+          );
+      }
       if (
         data.activity &&
         data.activity.type === "hunting" &&
@@ -2044,6 +2217,9 @@ const App = (function () {
       App.state.currentSection === "bag"
     )
       App.renderBag();
+    if (data.fishing !== undefined) {
+      char.fishing = Object.assign(char.fishing || {}, data.fishing);
+    }
     if (data.inventory !== undefined) {
       char.inventory = data.inventory;
       if (App.state.currentSection === "bag") App.renderBag();
@@ -2074,7 +2250,10 @@ const App = (function () {
     App.renderActivityDisplay();
     if (App.state.currentSection === "guard") App.renderGuardView();
     if (App.state.currentSection === "foraging") App.renderForagingView();
+    if (App.state.currentSection === "fishing") App.renderFishingView();
     if (App.state.currentSection === "alchemy") App.renderAlchemy();
+    if (App.state.currentSection === "barber") App.renderBarber();
+    if (App.state.currentSection === "cooking") App.renderCookingView();
   };
 
   App.onWorldEvent = function (ev) {
@@ -2134,10 +2313,18 @@ const App = (function () {
         pill.style.display = "";
         if (actIcon) actIcon.textContent = "⚗";
         if (actText) actText.textContent = "Warzenie";
+      } else if (activity.type === "fishing") {
+        pill.style.display = "";
+        if (actIcon) actIcon.textContent = "🎣";
+        if (actText) actText.textContent = "Wędkarstwo";
       } else if (activity.type === "mining") {
         pill.style.display = "";
         if (actIcon) actIcon.textContent = "⛏";
         if (actText) actText.textContent = "Kopalnia";
+      } else if (activity.type === "cooking") {
+        pill.style.display = "";
+        if (actIcon) actIcon.textContent = "🍳";
+        if (actText) actText.textContent = "Gotowanie";
       } else if (char.inExpedition) {
         pill.style.display = "";
         if (actIcon) actIcon.textContent = "🗺";
@@ -2216,12 +2403,9 @@ const App = (function () {
   };
 
   App.showSection = function (name) {
-    if (
-      name === "expedition" &&
-      App.state.character &&
-      !App.state.character.expeditionVisible
-    )
-      return;
+    if (name === "expedition" && !_featVis.expedition) return;
+    if (name === "fishing" && !_featVis.fishing) return;
+    if (name === "cooking" && !_featVis.cooking) return;
     if (App.state.currentSection === "prison" && name !== "prison") {
       if (App.state.socket) App.state.socket.emit("prison_leave");
     }
@@ -2231,6 +2415,14 @@ const App = (function () {
     if (App.state.currentSection === "cinema" && name !== "cinema") {
       if (App._cinemaJoined && App.state.socket)
         App.state.socket.emit("cinema:tab_inactive");
+    }
+    if (
+      App.state.currentSection === "fishing" &&
+      name !== "fishing" &&
+      App.state._fishingAnglersTimer
+    ) {
+      clearInterval(App.state._fishingAnglersTimer);
+      App.state._fishingAnglersTimer = null;
     }
     App.state.currentSection = name;
     [
@@ -2242,9 +2434,12 @@ const App = (function () {
       "hazard",
       "prayer",
       "red-lantern",
+      "barber",
       "daily",
       "farm",
       "foraging",
+      "fishing",
+      "cooking",
       "mine",
       "crafting",
       "alchemy",
@@ -2280,6 +2475,11 @@ const App = (function () {
     if (name === "shop") App.renderShop();
     if (name === "farm") App.renderFarm();
     if (name === "foraging") App.renderForagingView();
+    if (name === "fishing") {
+      App.renderFishingView();
+      App._fetchFishingBaitState();
+    }
+    if (name === "cooking") App.renderCookingView();
     if (name === "mine") {
       App.mineGame.enter();
       App.renderMineLootBtn();
@@ -2322,6 +2522,7 @@ const App = (function () {
     if (name === "hazard") App.renderHazard();
     if (name === "prayer") App.renderPrayer();
     if (name === "red-lantern") App.renderRedLantern();
+    if (name === "barber") App.renderBarber();
     if (name === "camp") {
       App.renderCamp();
       App.state.campMonsterBlink = false;
@@ -2471,6 +2672,20 @@ const App = (function () {
         App.formatDuration(brewRemaining) +
         "</span></div>" +
         "</div>";
+    } else if (activity.type === "fishing") {
+      var fishNextIn = App.state._fishingNextCastAt
+        ? Math.max(0, App.state._fishingNextCastAt - Date.now())
+        : 60000;
+      div.innerHTML =
+        '<div class="guard-scene char-sprite guarding">' +
+        '<div class="guard-title">🎣 Wędkujesz nad wodą</div>' +
+        '<div class="foraging-progress-bar"><div class="foraging-progress-fill fishing-cast-fill" style="width:' +
+        Math.min(100, Math.round((1 - fishNextIn / 60000) * 100)) +
+        '%"></div></div>' +
+        '<div class="guard-sub">Następny rzut za: <span class="fishing-cast-remaining">' +
+        App.formatDuration(fishNextIn) +
+        "</span></div>" +
+        "</div>";
     } else if (activity.type === "mining") {
       var mineDispNames = {
         main: "głównej kopalni Khorinis",
@@ -2484,6 +2699,27 @@ const App = (function () {
         mineDisp +
         "</div>" +
         '<div class="guard-sub">Wydobycie działa w tle. Możesz zamknąć przeglądarkę.</div>' +
+        "</div>";
+    } else if (activity.type === "cooking" && activity.cookEndTime) {
+      var ckRec =
+        App._COOKING_RECIPES && App._COOKING_RECIPES[activity.recipeId];
+      var ckMs = ckRec ? ckRec.cookTimeMs : 1;
+      var ckRemaining = Math.max(0, (activity.cookEndTime || 0) - Date.now());
+      var ckPct = Math.max(
+        0,
+        Math.min(100, Math.round((1 - ckRemaining / ckMs) * 100)),
+      );
+      div.innerHTML =
+        '<div class="guard-scene char-sprite guarding">' +
+        '<div class="guard-title">🍳 Gotujesz: ' +
+        esc(ckRec ? ckRec.name : activity.recipeId || "danie") +
+        "</div>" +
+        '<div class="alchemy-progress-bar" style="max-width:220px;margin:0 auto 8px"><div class="alchemy-progress-fill" style="width:' +
+        ckPct +
+        '%;background:#fb923c"></div></div>' +
+        '<div class="guard-sub">Gotowe za: <span id="cooking-act-remaining">' +
+        App.formatDuration(ckRemaining) +
+        "</span></div>" +
         "</div>";
     } else {
       div.innerHTML =
@@ -2852,7 +3088,7 @@ const App = (function () {
         "Rozpoczęcie polowania wymaga wyjścia z kopalni. Kontynuować?",
         function () {
           App.mineGame.leave();
-          App.doStartHunt(monsterId);
+          App.doStartHunt(monsterId, true);
         },
       );
       return;
@@ -2860,12 +3096,9 @@ const App = (function () {
     const char = App.state.character;
     const _arenaActive = char && char.arenaState && char.arenaState.active;
     if (_arenaActive) {
-      App.showConfirm(
-        "Przerwać arenę?",
-        "Trwają walki na Arenie! Jeżeli zaczniesz teraz nową aktywność, arena zostanie przerwana — stracisz wszystkie zdobyte nagrody i uruchomi się cooldown 5 godzin. Czy na pewno chcesz kontynuować?",
-        function () {
-          App.doStartHunt(monsterId);
-        },
+      App.showNotification(
+        "Jesteś na arenie. Zaczekaj na jej zakończenie.",
+        "error",
       );
       return;
     }
@@ -2874,11 +3107,18 @@ const App = (function () {
         brewing: "warzenie mikstury",
         guard: "wartę",
         foraging: "zbieractwo",
+        mining: "wydobycie w kopalni",
+        fishing: "wędkowanie",
+        cooking: "gotowanie",
       };
       const actLabel = labels[char.activity.type];
       if (actLabel) {
         const extra =
-          char.activity.type === "brewing" ? " Stracisz zużyte składniki!" : "";
+          char.activity.type === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : char.activity.type === "cooking"
+              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+              : "";
         App.showConfirm(
           "Przerwać aktywność?",
           "Rozpoczęcie polowania przerwie aktualną " +
@@ -2887,7 +3127,7 @@ const App = (function () {
             extra +
             " Kontynuować?",
           function () {
-            App.doStartHunt(monsterId);
+            App.doStartHunt(monsterId, true);
           },
         );
         return;
@@ -2896,7 +3136,7 @@ const App = (function () {
     App.doStartHunt(monsterId);
   };
 
-  App.doStartHunt = async function (monsterId) {
+  App.doStartHunt = async function (monsterId, force) {
     const token = localStorage.getItem("mg_token");
     try {
       const res = await fetch("/api/game/hunt/start", {
@@ -2905,15 +3145,45 @@ const App = (function () {
           "Content-Type": "application/json",
           Authorization: "Bearer " + token,
         },
-        body: JSON.stringify({ monsterId }),
+        body: JSON.stringify({ monsterId, force: !!force }),
       });
       const data = await res.json();
+      if (res.status === 409 && data.code === "activity_active") {
+        const _aL = {
+          hunting: "polowanie",
+          guard: "wartę",
+          foraging: "zbieractwo",
+          brewing: "warzenie mikstury",
+          mining: "wydobycie w kopalni",
+          fishing: "wędkowanie",
+          cooking: "gotowanie",
+        };
+        const _ex =
+          data.currentActivity === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : data.currentActivity === "cooking"
+              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+              : "";
+        const _ok = await App.showConfirmAsync(
+          "Twoja postać jest zajęta",
+          "Aktualnie trwa " +
+            (_aL[data.currentActivity] || "inna aktywność") +
+            ". Przerwać i rozpocząć polowanie?" +
+            _ex,
+        );
+        if (_ok) App.doStartHunt(monsterId, true);
+        return;
+      }
       if (!res.ok) {
         App.showNotification(data.error || "Błąd", "error");
         return;
       }
-      if (data.activity && App.state.character)
+      if (data.character) {
+        App.state.character = data.character;
+        App.fixServerTimestamps(App.state.character);
+      } else if (data.activity && App.state.character) {
         App.state.character.activity = data.activity;
+      }
       App.state.huntSwitchAllowedAt = Date.now() + 20000;
       if (App.state.huntSwitchTimer) clearTimeout(App.state.huntSwitchTimer);
       App.state.huntSwitchTimer = setTimeout(function () {
@@ -3087,7 +3357,7 @@ const App = (function () {
         "Rozpoczęcie warty wymaga wyjścia z kopalni. Kontynuować?",
         function () {
           App.mineGame.leave();
-          App.doStartGuard();
+          App.doStartGuard(true);
         },
       );
       return;
@@ -3095,12 +3365,9 @@ const App = (function () {
     const char = App.state.character;
     const _arenaActive = char && char.arenaState && char.arenaState.active;
     if (_arenaActive) {
-      App.showConfirm(
-        "Przerwać arenę?",
-        "Trwają walki na Arenie! Jeżeli zaczniesz teraz nową aktywność, arena zostanie przerwana — stracisz wszystkie zdobyte nagrody i uruchomi się cooldown 5 godzin. Czy na pewno chcesz kontynuować?",
-        function () {
-          App.doStartGuard();
-        },
+      App.showNotification(
+        "Jesteś na arenie. Zaczekaj na jej zakończenie.",
+        "error",
       );
       return;
     }
@@ -3109,11 +3376,18 @@ const App = (function () {
         brewing: "warzenie mikstury",
         hunting: "polowanie",
         foraging: "zbieractwo",
+        mining: "wydobycie w kopalni",
+        fishing: "wędkowanie",
+        cooking: "gotowanie",
       };
       const actLabel = labels[char.activity.type];
       if (actLabel) {
         const extra =
-          char.activity.type === "brewing" ? " Stracisz zużyte składniki!" : "";
+          char.activity.type === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : char.activity.type === "cooking"
+              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+              : "";
         App.showConfirm(
           "Przerwać aktywność?",
           "Rozpoczęcie warty przerwie aktualną " +
@@ -3122,7 +3396,7 @@ const App = (function () {
             extra +
             " Kontynuować?",
           function () {
-            App.doStartGuard();
+            App.doStartGuard(true);
           },
         );
         return;
@@ -3131,7 +3405,7 @@ const App = (function () {
     App.doStartGuard();
   };
 
-  App.doStartGuard = async function () {
+  App.doStartGuard = async function (force) {
     const token = localStorage.getItem("mg_token");
     try {
       const res = await fetch("/api/game/guard/start", {
@@ -3140,15 +3414,48 @@ const App = (function () {
           "Content-Type": "application/json",
           Authorization: "Bearer " + token,
         },
-        body: JSON.stringify({ hours: App.state.selectedGuardHours }),
+        body: JSON.stringify({
+          hours: App.state.selectedGuardHours,
+          force: !!force,
+        }),
       });
       const data = await res.json();
+      if (res.status === 409 && data.code === "activity_active") {
+        const _aL = {
+          hunting: "polowanie",
+          guard: "wartę",
+          foraging: "zbieractwo",
+          brewing: "warzenie mikstury",
+          mining: "wydobycie w kopalni",
+          fishing: "wędkowanie",
+          cooking: "gotowanie",
+        };
+        const _ex =
+          data.currentActivity === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : data.currentActivity === "cooking"
+              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+              : "";
+        const _ok = await App.showConfirmAsync(
+          "Twoja postać jest zajęta",
+          "Aktualnie trwa " +
+            (_aL[data.currentActivity] || "inna aktywność") +
+            ". Przerwać i rozpocząć wartę?" +
+            _ex,
+        );
+        if (_ok) App.doStartGuard(true);
+        return;
+      }
       if (!res.ok) {
         App.showNotification(data.error || "Błąd", "error");
         return;
       }
-      if (data.activity && App.state.character)
+      if (data.character) {
+        App.state.character = data.character;
+        App.fixServerTimestamps(App.state.character);
+      } else if (data.activity && App.state.character) {
         App.state.character.activity = data.activity;
+      }
       App.updateCharacterUI(App.state.character);
       App.renderGuardView();
       App.renderActivityDisplay();
@@ -3587,8 +3894,14 @@ const App = (function () {
     var text = document.getElementById("gq-prog-text");
     if (fill) fill.style.width = pct + "%";
     if (text) text.textContent = current + " / " + needed + " godz.";
-    if (current >= needed && App.state.currentSection === "quests")
+    if (
+      current >= needed &&
+      App.state.currentSection === "quests" &&
+      !App.state._gqCompletedRendered
+    ) {
+      App.state._gqCompletedRendered = true;
       App.renderQuests();
+    }
   };
 
   App.updateDailyQuestUI = function () {
@@ -3596,9 +3909,16 @@ const App = (function () {
     const dq = char && char.dailyQuest;
     if (!dq) return;
     if (dq.completed) {
-      App.renderQuests();
+      if (
+        App.state.currentSection === "quests" &&
+        !App.state._dqCompletedRendered
+      ) {
+        App.state._dqCompletedRendered = true;
+        App.renderQuests();
+      }
       return;
     }
+    App.state._dqCompletedRendered = false;
     const pct =
       dq.required > 0
         ? Math.min(100, Math.round(((dq.progress || 0) / dq.required) * 100))
@@ -3628,6 +3948,7 @@ const App = (function () {
       if (App.state.character && App.state.character.dailyQuest) {
         App.state.character.dailyQuest.claimedDate = App.todayDateStr();
       }
+      App.state._dqCompletedRendered = false;
       App.updateCharacterUI(App.state.character);
       App.renderQuests();
       App.showNotification(
@@ -3682,6 +4003,7 @@ const App = (function () {
         App.showNotification(data.error || "Błąd", "error");
         return;
       }
+      App.state._gqCompletedRendered = false;
       App.state.character = data.character || App.state.character;
       App.fixServerTimestamps(App.state.character);
       App.updateCharacterUI(App.state.character);
@@ -3864,6 +4186,7 @@ const App = (function () {
   App._expeditionCountdownInterval = null;
   App._expCombatLog = [];
   App._expCombatLogTimeout = null;
+  App._expFetchSeq = 0;
 
   App._normalizeExpedition = function (exp) {
     if (exp && exp.nextPhaseRemainingMs != null)
@@ -3994,6 +4317,8 @@ const App = (function () {
         active.push({ icon: "⚗", name: "Warzenie mikstury" });
       if (char.activity.type === "mining")
         active.push({ icon: "⛏", name: "Praca w kopalni" });
+      if (char.activity.type === "cooking")
+        active.push({ icon: "🍳", name: "Gotowanie" });
     }
     if (char.arenaState && char.arenaState.active)
       active.push({ icon: "⚔", name: "Arena" });
@@ -4040,32 +4365,63 @@ const App = (function () {
     App._closeExpeditionConfirmModal();
     const token = localStorage.getItem("mg_token");
     try {
-      await fetch("/api/expedition/cancel-activities", {
+      const resp = await fetch("/api/expedition/cancel-activities", {
         method: "POST",
         headers: { Authorization: "Bearer " + token },
       });
-    } catch (e) {}
-    if (App.state.character) {
-      App.state.character.activity = { type: null };
-      if (App.state.character.arenaState)
-        App.state.character.arenaState.active = false;
+      const data = await resp.json();
+      if (App.state.character) {
+        App.state.character.activity = { type: null };
+        if (App.state.character.arenaState)
+          App.state.character.arenaState.active = false;
+        if (data.inventory) App.state.character.inventory = data.inventory;
+      }
+    } catch (e) {
+      if (App.state.character) {
+        App.state.character.activity = { type: null };
+        if (App.state.character.arenaState)
+          App.state.character.arenaState.active = false;
+      }
     }
     App.showSection("expedition");
   };
 
-  App._applyExpeditionVisibility = function (visible) {
+  App._applyExpeditionVisibility = function () {
     const btn = document.getElementById("nav-expedition");
-    if (btn) btn.style.display = visible ? "" : "none";
-    if (!visible && App.state.currentSection === "expedition") {
+    if (btn) btn.style.display = _featVis.expedition ? "" : "none";
+    if (!_featVis.expedition && App.state.currentSection === "expedition") {
+      App.showSection("hunt");
+    }
+  };
+
+  App._applyFishingVisibility = function () {
+    const btn = document.getElementById("nav-fishing");
+    if (btn) btn.style.display = _featVis.fishing ? "" : "none";
+    if (!_featVis.fishing && App.state.currentSection === "fishing") {
+      App.showSection("hunt");
+    }
+  };
+
+  App._applyCookingVisibility = function () {
+    const btn = document.getElementById("nav-cooking");
+    if (btn) btn.style.display = _featVis.cooking ? "" : "none";
+    if (!_featVis.cooking && App.state.currentSection === "cooking") {
       App.showSection("hunt");
     }
   };
 
   App._handleFeatureVisibility = function (data) {
-    if (!data || data.feature !== "expedition") return;
-    if (App.state.character)
-      App.state.character.expeditionVisible = !!data.visible;
-    App._applyExpeditionVisibility(!!data.visible);
+    if (!data) return;
+    if (data.feature === "expedition") {
+      _featVis.expedition = !!data.visible;
+      App._applyExpeditionVisibility();
+    } else if (data.feature === "fishing") {
+      _featVis.fishing = !!data.visible;
+      App._applyFishingVisibility();
+    } else if (data.feature === "cooking") {
+      _featVis.cooking = !!data.visible;
+      App._applyCookingVisibility();
+    }
   };
 
   App._handleExpeditionGroupUpdate = function (data) {
@@ -4217,23 +4573,31 @@ const App = (function () {
     container.innerHTML =
       '<div style="color:var(--text3);font-size:0.85rem;padding:20px 0">Ładowanie...</div>';
 
+    const fetchId = ++App._expFetchSeq;
+
     try {
       const token = localStorage.getItem("mg_token");
       const res = await fetch("/api/expedition/state", {
         headers: { Authorization: "Bearer " + token },
       });
       const data = await res.json();
-      if (res.ok) {
+      if (res.ok && fetchId === App._expFetchSeq) {
         App._expeditionState.group = data.group;
-        App._expeditionState.expedition = App._normalizeExpedition(
-          data.expedition,
-        );
+        const localFinished = App._expeditionState.expedition === null;
+        const fetchHasActive = data.expedition && !data.expedition.finished;
+        if (!(localFinished && fetchHasActive)) {
+          App._expeditionState.expedition = App._normalizeExpedition(
+            data.expedition,
+          );
+        }
         App._expeditionState.expeditionsLeft = data.expeditionsLeft;
         App._expeditionState.waitingGroups = data.groups || [];
       }
     } catch (e) {}
 
-    App._renderExpeditionFull();
+    if (fetchId === App._expFetchSeq) {
+      App._renderExpeditionFull();
+    }
   };
 
   App._getExpeditionsLeft = function () {
@@ -5410,6 +5774,199 @@ const App = (function () {
   ]);
   App._BAG_INNE = new Set(["medal_bitewny", "prastary_zwoj", "zloty_puchar"]);
 
+  App._BAG_FISHING = new Set([
+    "khorinis_plotka",
+    "gorski_karas",
+    "rzeczna_ukleja",
+    "kanalowy_lin",
+    "bagienny_okon",
+    "pospolita_plotka",
+    "maly_leszcz",
+    "stawowa_jazgarz",
+    "szary_klen",
+    "dolinna_rozanka",
+    "tlusta_makrela",
+    "pospolity_karp",
+    "rzeczny_kielb",
+    "zlota_wzdreza",
+    "mulista_mietus",
+    "khorinis_swinka",
+    "drobny_okoniik",
+    "wasaty_piskorz",
+    "maly_wegorzyca",
+    "drobna_brzana",
+    "gorski_pstrag",
+    "rzeczny_sandacz",
+    "srebrzysty_lipien",
+    "nocny_szczupak",
+    "glebinowy_okon",
+    "rzeznik_bagien",
+    "zlotawa_wzdreza",
+    "lakowy_wegorz",
+    "plamkowany_ciernik",
+    "tajemniczy_karp",
+    "skalisty_mietus",
+    "bystrzec_gorski",
+    "granatowy_karas",
+    "rzeczna_tolpyga",
+    "rozowy_leszcz",
+    "mroczny_sum",
+    "krwawy_wegorz",
+    "srebrny_szczupak",
+    "zloty_okon",
+    "jaskiniowy_albinos",
+    "blekitny_karas",
+    "ognista_brzana",
+    "nocna_tolpyga",
+    "zloty_losos",
+    "ryba_innosa",
+    "cien_wod",
+    "kiel_rzeki",
+    "pradawny_sum",
+    "mityczny_kiel",
+    "duch_jeziora",
+    "junk_but",
+    "junk_narzedzie",
+    "junk_szmata",
+    "junk_haczyk",
+    "junk_butelka",
+  ]);
+
+  App._FISHING_ITEMS = {
+    khorinis_plotka: {
+      name: "Khoriniska Płotka",
+      sellPrice: 10,
+      rarity: "common",
+    },
+    gorski_karas: { name: "Górski Karaś", sellPrice: 12, rarity: "common" },
+    rzeczna_ukleja: { name: "Rzeczna Ukleja", sellPrice: 10, rarity: "common" },
+    kanalowy_lin: { name: "Kanałowy Lin", sellPrice: 15, rarity: "common" },
+    bagienny_okon: { name: "Bagienny Okoń", sellPrice: 11, rarity: "common" },
+    pospolita_plotka: {
+      name: "Pospolita Płoć",
+      sellPrice: 10,
+      rarity: "common",
+    },
+    maly_leszcz: { name: "Mały Leszcz", sellPrice: 10, rarity: "common" },
+    stawowa_jazgarz: {
+      name: "Stawowa Jazgarz",
+      sellPrice: 10,
+      rarity: "common",
+    },
+    szary_klen: { name: "Szary Kleń", sellPrice: 13, rarity: "common" },
+    dolinna_rozanka: {
+      name: "Dolinna Różanka",
+      sellPrice: 10,
+      rarity: "common",
+    },
+    tlusta_makrela: { name: "Tłusta Makrela", sellPrice: 15, rarity: "common" },
+    pospolity_karp: { name: "Pospolity Karp", sellPrice: 18, rarity: "common" },
+    rzeczny_kielb: { name: "Rzeczny Kiełb", sellPrice: 10, rarity: "common" },
+    zlota_wzdreza: { name: "Złota Wzdręga", sellPrice: 10, rarity: "common" },
+    mulista_mietus: { name: "Mulista Miętus", sellPrice: 11, rarity: "common" },
+    khorinis_swinka: {
+      name: "Khoriniska Świnka",
+      sellPrice: 10,
+      rarity: "common",
+    },
+    drobny_okoniik: { name: "Drobny Okoniik", sellPrice: 10, rarity: "common" },
+    wasaty_piskorz: { name: "Wąsaty Piskorz", sellPrice: 10, rarity: "common" },
+    maly_wegorzyca: { name: "Mały Węgorzyca", sellPrice: 10, rarity: "common" },
+    drobna_brzana: { name: "Drobna Brzana", sellPrice: 10, rarity: "common" },
+    gorski_pstrag: { name: "Górski Pstrąg", sellPrice: 50, rarity: "rare" },
+    rzeczny_sandacz: { name: "Rzeczny Sandacz", sellPrice: 65, rarity: "rare" },
+    srebrzysty_lipien: {
+      name: "Srebrzysty Lipień",
+      sellPrice: 58,
+      rarity: "rare",
+    },
+    nocny_szczupak: { name: "Nocny Szczupak", sellPrice: 75, rarity: "rare" },
+    glebinowy_okon: { name: "Głębinowy Okoń", sellPrice: 60, rarity: "rare" },
+    rzeznik_bagien: { name: "Rzeźnik Bagien", sellPrice: 68, rarity: "rare" },
+    zlotawa_wzdreza: { name: "Złotawa Wzdręga", sellPrice: 52, rarity: "rare" },
+    lakowy_wegorz: { name: "Łąkowy Węgorz", sellPrice: 62, rarity: "rare" },
+    plamkowany_ciernik: {
+      name: "Plamkowany Ciernik",
+      sellPrice: 42,
+      rarity: "rare",
+    },
+    tajemniczy_karp: { name: "Tajemniczy Karp", sellPrice: 78, rarity: "rare" },
+    skalisty_mietus: { name: "Skalisty Miętus", sellPrice: 55, rarity: "rare" },
+    bystrzec_gorski: { name: "Bystrzec Górski", sellPrice: 65, rarity: "rare" },
+    granatowy_karas: { name: "Granatowy Karaś", sellPrice: 50, rarity: "rare" },
+    rzeczna_tolpyga: { name: "Rzeczna Tołpyga", sellPrice: 70, rarity: "rare" },
+    rozowy_leszcz: { name: "Różowy Leszcz", sellPrice: 58, rarity: "rare" },
+    mroczny_sum: { name: "Mroczny Sum", sellPrice: 220, rarity: "epic" },
+    krwawy_wegorz: { name: "Krwawy Węgorz", sellPrice: 200, rarity: "epic" },
+    srebrny_szczupak: {
+      name: "Srebrny Szczupak",
+      sellPrice: 260,
+      rarity: "epic",
+    },
+    zloty_okon: { name: "Złoty Okoń", sellPrice: 240, rarity: "epic" },
+    jaskiniowy_albinos: {
+      name: "Jaskiniowy Albinos",
+      sellPrice: 280,
+      rarity: "epic",
+    },
+    blekitny_karas: {
+      name: "Błękitny Karaś Głębin",
+      sellPrice: 250,
+      rarity: "epic",
+    },
+    ognista_brzana: { name: "Ognista Brzana", sellPrice: 270, rarity: "epic" },
+    nocna_tolpyga: { name: "Nocna Tołpyga", sellPrice: 300, rarity: "epic" },
+    zloty_losos: {
+      name: "Złoty Łosoś Khorinis",
+      sellPrice: 900,
+      rarity: "legendary",
+    },
+    ryba_innosa: {
+      name: "Błękitna Ryba Innosa",
+      sellPrice: 1200,
+      rarity: "legendary",
+    },
+    cien_wod: { name: "Cień Wód", sellPrice: 1000, rarity: "legendary" },
+    kiel_rzeki: { name: "Kieł Rzeki", sellPrice: 1500, rarity: "legendary" },
+    pradawny_sum: {
+      name: "Pradawny Sum Tysiąclecia",
+      sellPrice: 1800,
+      rarity: "legendary",
+    },
+    mityczny_kiel: {
+      name: "Mityczny Kieł Morza",
+      sellPrice: 8000,
+      rarity: "mythic",
+    },
+    duch_jeziora: { name: "Duch Jeziora", sellPrice: 10000, rarity: "mythic" },
+    junk_but: { name: "Stary But", sellPrice: 120, rarity: "junk" },
+    junk_narzedzie: {
+      name: "Zardzewiałe Narzędzie",
+      sellPrice: 150,
+      rarity: "junk",
+    },
+    junk_szmata: { name: "Mokra Szmata", sellPrice: 100, rarity: "junk" },
+    junk_haczyk: { name: "Złamany Haczyk", sellPrice: 110, rarity: "junk" },
+    junk_butelka: { name: "Pęknięta Butelka", sellPrice: 140, rarity: "junk" },
+  };
+
+  App._isCookingDish = function (itemId) {
+    return (
+      /^.+_q[1-4]$/.test(itemId) && App._getCookingDishInfo(itemId) !== null
+    );
+  };
+
+  App._getCookingDishInfo = function (itemId) {
+    var m = itemId.match(/^(.+)_(q[1-4])$/);
+    if (!m) return null;
+    var recipeId = m[1];
+    var qMap = { q1: 1, q2: 2, q3: 3, q4: 4 };
+    var quality = qMap[m[2]];
+    var recipe = App._COOKING_RECIPES && App._COOKING_RECIPES[recipeId];
+    if (!recipe) return null;
+    return { recipe: recipe, quality: quality, recipeId: recipeId };
+  };
+
   App._getBagCategory = function (itemId) {
     if (
       App.getWeaponById(itemId) ||
@@ -5428,6 +5985,8 @@ const App = (function () {
     if (App._BAG_RESOURCES.has(itemId)) return "surowce";
     if (App._BAG_PLANTS.has(itemId)) return "rosliny";
     if (App._BAG_INNE.has(itemId)) return "inne";
+    if (App._BAG_FISHING.has(itemId)) return "wedkarstwo";
+    if (App._isCookingDish(itemId)) return "gotowanie";
     return "trofea";
   };
 
@@ -5448,6 +6007,8 @@ const App = (function () {
       "rosliny",
       "trofea",
       "inne",
+      "wedkarstwo",
+      "gotowanie",
     ];
     if (valid.indexOf(tab) === -1) tab = "ekwipunek";
     localStorage.setItem("mg_bag_default_tab", tab);
@@ -5470,6 +6031,22 @@ const App = (function () {
       var fLvl = char.foragingLevel || 1;
       var fXp = char.foragingXp || 0;
       var fXpN = App._foragingXpNeeded(fLvl);
+      var wLvl = (char.fishing && char.fishing.level) || 1;
+      var wXp = (char.fishing && char.fishing.xp) || 0;
+      var wXpN = (char.fishing && char.fishing.xpNeeded) || 150;
+      var ckLvl = (char.cooking && char.cooking.level) || 1;
+      var ckXp = (char.cooking && char.cooking.xp) || 0;
+      function _ckXpN(lv) {
+        if (lv < 1) lv = 1;
+        if (lv <= 5) return lv * 100;
+        if (lv <= 15) return Math.floor(500 + (lv - 5) * 250);
+        if (lv <= 30) return Math.floor(3000 + (lv - 15) * 700);
+        if (lv <= 50) return Math.floor(13500 + (lv - 30) * 2200);
+        if (lv <= 80) return Math.floor(57500 + (lv - 50) * 7000);
+        if (lv <= 120) return Math.floor(267500 + (lv - 80) * 23000);
+        return Math.floor(1187500 + (lv - 120) * 75000);
+      }
+      var ckXpN = _ckXpN(ckLvl);
       statsGrid.innerHTML =
         '<div class="stat-card"><div class="sc-val">' +
         (char.level || 1) +
@@ -5498,7 +6075,23 @@ const App = (function () {
         fXp +
         "/" +
         fXpN +
-        '</div><div class="sc-label">EXP (zbieractwo)</div></div>';
+        '</div><div class="sc-label">EXP (zbieractwo)</div></div>' +
+        '<div class="stat-card"><div class="sc-val" style="color:#4a9eff">Poz. ' +
+        wLvl +
+        '</div><div class="sc-label">Wędkarstwo</div></div>' +
+        '<div class="stat-card"><div class="sc-val" style="color:#4a9eff">' +
+        wXp +
+        "/" +
+        wXpN +
+        '</div><div class="sc-label">EXP (wędkarstwo)</div></div>' +
+        '<div class="stat-card"><div class="sc-val" style="color:#fb923c">Poz. ' +
+        ckLvl +
+        '</div><div class="sc-label">Gotowanie</div></div>' +
+        '<div class="stat-card"><div class="sc-val" style="color:#fb923c">' +
+        ckXp +
+        "/" +
+        ckXpN +
+        '</div><div class="sc-label">EXP (gotowanie)</div></div>';
     }
     const eqRow = document.getElementById("equipped-row");
     if (eqRow) {
@@ -5652,6 +6245,8 @@ const App = (function () {
         { id: "surowce", label: "Surowce" },
         { id: "rosliny", label: "Rośliny" },
         { id: "trofea", label: "Trofea" },
+        { id: "wedkarstwo", label: "Wędkarstwo" },
+        { id: "gotowanie", label: "Gotowanie" },
         { id: "inne", label: "Inne" },
       ];
       var _tabCounts = {
@@ -5661,6 +6256,8 @@ const App = (function () {
         rosliny: 0,
         trofea: 0,
         inne: 0,
+        wedkarstwo: 0,
+        gotowanie: 0,
       };
       inv.forEach(function (it) {
         var c = App._getBagCategory(it.itemId);
@@ -5755,6 +6352,26 @@ const App = (function () {
           App.state.gameData && App.state.gameData.items
             ? App.state.gameData.items[item.itemId]
             : null;
+        const fishingItem = App._FISHING_ITEMS[item.itemId] || null;
+        const cookingDishInfo = App._getCookingDishInfo(item.itemId);
+        var _COOKING_QUALITY_NAMES = {
+          1: "Zwykła",
+          2: "Dobra",
+          3: "Wyśmienita",
+          4: "Mistrzowska",
+        };
+        var _COOKING_QUALITY_COLORS = {
+          1: "#9a9a8e",
+          2: "#4a9eff",
+          3: "#a855f7",
+          4: "#f59e0b",
+        };
+        const cookingDishName = cookingDishInfo
+          ? cookingDishInfo.recipe.name +
+            (cookingDishInfo.quality > 1
+              ? " (" + _COOKING_QUALITY_NAMES[cookingDishInfo.quality] + ")"
+              : "")
+          : null;
         const name = wpn
           ? wpn.name
           : arm
@@ -5767,7 +6384,9 @@ const App = (function () {
                   ? blt.name
                   : mat
                     ? mat.name
-                    : item.itemId;
+                    : fishingItem
+                      ? fishingItem.name
+                      : cookingDishName || item.itemId;
         const equippedW = char.equippedWeapon === item.itemId;
         const equippedA = char.equippedArmor === item.itemId;
         const equippedR = char.equippedRing === item.itemId;
@@ -5782,6 +6401,7 @@ const App = (function () {
         const isPotion = !!(
           App.POTION_RECIPES && App.POTION_RECIPES[item.itemId]
         );
+        const isCookingDish = !!cookingDishInfo;
         const isScroll = item.itemId === "prastary_zwoj";
         const isNoSell = NOSELL_IDS.has(item.itemId);
         const _wSellBase = wpn
@@ -5812,7 +6432,9 @@ const App = (function () {
               ? Math.floor(_aSellBase * 0.4)
               : mat
                 ? mat.price
-                : 0;
+                : fishingItem
+                  ? fishingItem.sellPrice
+                  : 0;
         const sellP =
           sellPBase > 0 && char.skills && char.skills.negocjator
             ? Math.ceil(sellPBase * 1.05)
@@ -5833,12 +6455,29 @@ const App = (function () {
                   blt.damageBonus +
                   " dmg</span>"
                 : "";
+        var fishingRarityColors = {
+          common: "#9a9a8e",
+          rare: "#4a9eff",
+          epic: "#a855f7",
+          legendary: "#f59e0b",
+          mythic: "#ef4444",
+          junk: "#666",
+        };
+        var fishingNameColor = fishingItem
+          ? fishingRarityColors[fishingItem.rarity] || ""
+          : "";
+        var cookingNameColor = cookingDishInfo
+          ? _COOKING_QUALITY_COLORS[cookingDishInfo.quality] || ""
+          : "";
+        var displayNameColor = fishingNameColor || cookingNameColor;
         return (
           '<div class="inv-item' +
           (isEquipped ? " equipped" : "") +
           '">' +
           (isEquipped ? '<span class="inv-item-badge">Na sobie</span>' : "") +
-          '<div class="inv-item-name">' +
+          '<div class="inv-item-name"' +
+          (displayNameColor ? ' style="color:' + displayNameColor + '"' : "") +
+          ">" +
           name +
           bonusLabel +
           "</div>" +
@@ -5871,20 +6510,25 @@ const App = (function () {
               item.itemId +
               "')\">Użyj</button>"
             : "") +
+          (isCookingDish
+            ? '<button class="btn btn-xs btn-primary" onclick="App.eatDish(\'' +
+              item.itemId +
+              "')\">Zjedz</button>"
+            : "") +
           (isScroll && char.level < 50
             ? '<button class="btn btn-xs btn-primary" onclick="App.useScroll()">Użyj</button>'
             : "") +
           (isScroll && char.level >= 50
             ? '<span class="inv-scroll-nouse">Tylko poz. &lt;50</span>'
             : "") +
-          (!isPotion && !isScroll && !isNoSell && sellP > 0
+          (!isPotion && !isCookingDish && !isScroll && !isNoSell && sellP > 0
             ? '<input type="number" id="sq-' +
               safeId +
               '" value="1" min="1" max="' +
               maxQty +
               '" style="width:48px;padding:2px 4px;font-size:0.75rem;background:var(--bg2);border:1px solid var(--border);border-radius:3px;color:var(--text);text-align:center">'
             : "") +
-          (!isPotion && !isScroll && !isNoSell && sellP > 0
+          (!isPotion && !isCookingDish && !isScroll && !isNoSell && sellP > 0
             ? '<button class="btn btn-xs btn-secondary" onclick="App.sellItem(\'' +
               item.itemId +
               "')\">Sprzedaj (" +
@@ -5952,6 +6596,10 @@ const App = (function () {
     if (a && a.type === "brewing" && typeof a.remainingMs === "number") {
       a.brewEndTime = Date.now() + a.remainingMs;
     }
+    if (a && a.type === "cooking" && typeof a.remainingMs === "number") {
+      a.cookEndTime = Date.now() + a.remainingMs;
+      delete a.remainingMs;
+    }
     if (a && a.type === "guard" && typeof a.remainingMs === "number") {
       a.guardEndTime = Date.now() + a.remainingMs;
       a.guardStartTime = a.guardEndTime - (a.guardDurationHours || 1) * 3600000;
@@ -5993,6 +6641,9 @@ const App = (function () {
       }
       if (as.cooldownUntil) as.cooldownUntil -= _arenaOff;
       delete as.serverNow;
+    }
+    if (a && a.type === "fishing" && typeof a.nextCastIn === "number") {
+      App.state._fishingNextCastAt = Date.now() + a.nextCastIn;
     }
   };
 
@@ -6187,6 +6838,8 @@ const App = (function () {
           ["surowce", "Surowce"],
           ["rosliny", "Rośliny"],
           ["trofea", "Trofea"],
+          ["wedkarstwo", "Wędkarstwo"],
+          ["gotowanie", "Gotowanie"],
           ["inne", "Inne"],
         ];
         return (
@@ -6634,7 +7287,18 @@ const App = (function () {
       App.state.gameData && App.state.gameData.items
         ? App.state.gameData.items[itemId]
         : null;
-    const name = wpn ? wpn.name : arm ? arm.name : mat ? mat.name : itemId;
+    const fishingItem = App._FISHING_ITEMS
+      ? App._FISHING_ITEMS[itemId] || null
+      : null;
+    const name = wpn
+      ? wpn.name
+      : arm
+        ? arm.name
+        : mat
+          ? mat.name
+          : fishingItem
+            ? fishingItem.name
+            : itemId;
     const _wt = wpn ? wpn.shopTab || "gold" : null;
     const _at = arm ? arm.shopTab || "gold" : null;
     const sellPBase2 = wpn
@@ -6651,7 +7315,9 @@ const App = (function () {
             : arm.price
         : mat
           ? mat.price
-          : 0;
+          : fishingItem
+            ? fishingItem.sellPrice
+            : 0;
     const sellP = wpn || arm ? Math.floor(sellPBase2 * 0.4) : sellPBase2;
     const total = sellP * qty;
     if (
@@ -6784,6 +7450,30 @@ const App = (function () {
         label: "🗺 Tytuły z wypraw",
         ids: ["szabrownik", "odkrywca", "poszukiwacz_przygod", "niestrudzony"],
       },
+      {
+        label: "🎣 Tytuły wędkarskie",
+        ids: [
+          "poczatkujacy_wedkarz",
+          "wedkarz_title",
+          "lowca_glebin",
+          "mistrz_sieci",
+          "pan_jezior",
+          "pogromca_glebin",
+          "legenda_wod",
+        ],
+      },
+      {
+        label: "🍳 Tytuły kucharskie",
+        ids: [
+          "pachołek_kucharski",
+          "obozowy_kucharz",
+          "mistrz_patelni",
+          "krytyk_kulinarny",
+          "szef_kuchni",
+          "smakosz",
+          "karczmarz",
+        ],
+      },
     ];
 
     var REQ_LABELS = {
@@ -6830,6 +7520,20 @@ const App = (function () {
       odkrywca: "30 ukończonych wypraw",
       poszukiwacz_przygod: "60 ukończonych wypraw",
       niestrudzony: "100 ukończonych wypraw",
+      poczatkujacy_wedkarz: "Wędkarstwo Poz. 10",
+      wedkarz_title: "Wędkarstwo Poz. 25",
+      lowca_glebin: "Wędkarstwo Poz. 50",
+      mistrz_sieci: "Wędkarstwo Poz. 75",
+      pan_jezior: "Wędkarstwo Poz. 100",
+      pogromca_glebin: "Wędkarstwo Poz. 150",
+      legenda_wod: "Wędkarstwo Poz. 200",
+      pachołek_kucharski: "Gotowanie Poz. 10",
+      obozowy_kucharz: "Gotowanie Poz. 25",
+      mistrz_patelni: "Gotowanie Poz. 50",
+      krytyk_kulinarny: "Gotowanie Poz. 75",
+      szef_kuchni: "Gotowanie Poz. 100",
+      smakosz: "Gotowanie Poz. 150",
+      karczmarz: "Gotowanie Poz. 200",
     };
 
     function slotBar(slot, equippedId, cd) {
@@ -7665,6 +8369,109 @@ const App = (function () {
       App.showNotification("Już jesteś na arenie!", "error");
       return;
     }
+    if (
+      char.activity &&
+      char.activity.type &&
+      char.activity.type !== "brewing" &&
+      char.activity.type !== "cooking"
+    ) {
+      var _actL = {
+        hunting: "polowanie",
+        guard: "wartę",
+        foraging: "zbieractwo",
+        mining: "wydobycie w kopalni",
+        fishing: "wędkowanie",
+      };
+      var _actLabel = _actL[char.activity.type] || char.activity.type;
+      var _okAct = await App.showConfirmAsync(
+        "Wejść na arenę?",
+        "Aktualnie wykonujesz " +
+          _actLabel +
+          ". Wejście na arenę przerwie tę aktywność. Kontynuować?",
+      );
+      if (!_okAct) return;
+    }
+    if (char.activity && char.activity.type === "cooking") {
+      var _ckRec =
+        App._COOKING_RECIPES && App._COOKING_RECIPES[char.activity.recipeId];
+      var _ckQueue = char.activity.cookQueue || [];
+      var _ckInfo =
+        '<div style="margin-top:10px;padding:10px 12px;background:rgba(251,146,60,0.08);border:1px solid rgba(251,146,60,0.3);border-radius:4px;font-size:0.88rem">' +
+        '<div style="color:#fb923c;font-weight:600;margin-bottom:6px">🍳 Przerwane gotowanie:</div>' +
+        "<div>" +
+        (_ckRec
+          ? '<span style="color:#fb923c">' +
+            esc(_ckRec.name) +
+            "</span> (w trakcie)"
+          : "") +
+        (_ckQueue.length
+          ? "<br>" +
+            _ckQueue
+              .map(function (q) {
+                var r =
+                  App._COOKING_RECIPES && App._COOKING_RECIPES[q.recipeId];
+                return (
+                  '<span style="color:#fb923c">' +
+                  (r ? esc(r.name) : q.recipeId) +
+                  "</span>"
+                );
+              })
+              .join("<br>")
+          : "") +
+        "</div>" +
+        '<div style="color:#aaa;margin-top:8px;font-size:0.82rem">Składniki <strong style="color:#fb923c">zostaną zwrócone</strong> do ekwipunku.</div>' +
+        "</div>";
+      var _ckOk = await App.showConfirmAsync(
+        "Wejść na arenę?",
+        "Gotowanie zostanie przerwane. Składniki zostaną zwrócone:",
+        _ckInfo,
+      );
+      if (!_ckOk) return;
+    }
+    if (char.activity && char.activity.type === "brewing") {
+      var _brewList = [];
+      var _curRec =
+        App.POTION_RECIPES && App.POTION_RECIPES[char.activity.potionId];
+      _brewList.push(
+        '<span style="color:#e8c97a">' +
+          (_curRec ? esc(_curRec.name) : char.activity.potionId) +
+          '</span> <span style="color:#aaa;font-size:0.85em">(w trakcie)</span>',
+      );
+      var _queue = char.activity.brewQueue || [];
+      var _qCounts = {};
+      for (var _qi = 0; _qi < _queue.length; _qi++) {
+        var _qid = _queue[_qi].potionId;
+        _qCounts[_qid] = (_qCounts[_qid] || 0) + 1;
+      }
+      for (var _qpid in _qCounts) {
+        var _qrec = App.POTION_RECIPES && App.POTION_RECIPES[_qpid];
+        var _qname = _qrec ? esc(_qrec.name) : _qpid;
+        _brewList.push(
+          '<span style="color:#e8c97a">' +
+            _qname +
+            "</span>" +
+            (_qCounts[_qpid] > 1
+              ? ' <span style="color:#aaa;font-size:0.85em">×' +
+                _qCounts[_qpid] +
+                "</span>"
+              : ""),
+        );
+      }
+      var _extraHtml =
+        '<div style="margin-top:10px;padding:10px 12px;background:rgba(80,160,80,0.08);border:1px solid rgba(80,160,80,0.3);border-radius:4px;font-size:0.88rem">' +
+        '<div style="color:#7ec87e;font-weight:600;margin-bottom:6px">⚗️ Przerwane warzenie:</div>' +
+        '<div style="line-height:1.8">' +
+        _brewList.join("<br>") +
+        "</div>" +
+        '<div style="color:#aaa;margin-top:8px;font-size:0.82rem">Składniki z tych mikstur <strong style="color:#7ec87e">zostaną zwrócone</strong> do Twojego ekwipunku.</div>' +
+        "</div>";
+      var _ok = await App.showConfirmAsync(
+        "Wejść na arenę?",
+        "Warzenie zostanie przerwane. Składniki użytych mikstur zostaną zwrócone do ekwipunku:",
+        _extraHtml,
+      );
+      if (!_ok) return;
+    }
     if (App.state.inMine) App.mineGame.leave();
     var token = localStorage.getItem("mg_token");
     try {
@@ -7676,6 +8483,9 @@ const App = (function () {
       if (!res.ok) {
         App.showNotification(data.error || "Błąd", "error");
         return;
+      }
+      if (char && data.inventory) {
+        char.inventory = data.inventory;
       }
       if (char && data.arenaState) {
         char.arenaState = data.arenaState;
@@ -8122,6 +8932,34 @@ const App = (function () {
         return /wypowiedział wojnę|zakończył wojnę|wygrał wojnę/.test(m);
       },
     },
+    {
+      id: "fishing",
+      label: "🎣 Wędkarstwo",
+      test: function (m) {
+        return /złowił legendarną rybę|osiągnął poziom .* wędkowania/.test(m);
+      },
+    },
+    {
+      id: "cooking",
+      label: "🍳 Gotowanie",
+      test: function (m) {
+        return /zjadł właśnie|osiągnął poziom .* gotowania/.test(m);
+      },
+    },
+    {
+      id: "lantern",
+      label: "🏮 Czerwona Latarnia",
+      test: function (m) {
+        return /udał się do Czerwonej Latarni/.test(m);
+      },
+    },
+    {
+      id: "prayer",
+      label: "🙏 Modlitwy",
+      test: function (m) {
+        return /pomodlił się do/.test(m);
+      },
+    },
   ];
 
   App._classifyFeedEvent = function (msg) {
@@ -8305,6 +9143,43 @@ const App = (function () {
             " " +
             (_mn[ev.materialType] || ev.materialType) +
             " podczas nieobecności.";
+        } else if (ev.type === "fishing") {
+          icon = "🎣";
+          var _newSp = (ev.newSpecies || []).length;
+          msg =
+            "Złowiłeś " +
+            esc(ev.caught) +
+            " ryb podczas " +
+            esc(ev.casts) +
+            " rzutów. Trafiły do plecaka." +
+            (_newSp > 0
+              ? " Odkryłeś " +
+                _newSp +
+                " " +
+                (_newSp === 1
+                  ? "nowy gatunek"
+                  : _newSp <= 4
+                    ? "nowe gatunki"
+                    : "nowych gatunków") +
+                "!"
+              : "") +
+            (ev.levelUps > 0 ? " Nowy poziom wędkarstwa!" : "");
+        } else if (ev.type === "cooking") {
+          icon = "🍳";
+          var _dishes = ev.dishes || [];
+          var _dishNames = _dishes.map(function (d) {
+            var info =
+              App._getCookingDishInfo && App._getCookingDishInfo(d.itemId);
+            return info
+              ? esc(info.recipe.name) + " (" + esc(info.quality.name) + ")"
+              : esc(d.itemId);
+          });
+          msg =
+            "Ugotowano podczas nieobecności: " +
+            (_dishNames.length ? _dishNames.join(", ") : "danie") +
+            ". Poziom gotowania: " +
+            esc(ev.cookingLevel) +
+            ".";
         } else if (ev.type === "expedition") {
           icon = "🗺";
           var expItems = (ev.items || [])
@@ -9003,7 +9878,7 @@ const App = (function () {
         "Rozpoczęcie zbieractwa wymaga wyjścia z kopalni. Kontynuować?",
         function () {
           App.mineGame.leave();
-          App.doStartForaging(areaId);
+          App.doStartForaging(areaId, true);
         },
       );
       return;
@@ -9011,12 +9886,9 @@ const App = (function () {
     var char = App.state.character;
     var _arenaActive = char && char.arenaState && char.arenaState.active;
     if (_arenaActive) {
-      App.showConfirm(
-        "Przerwać arenę?",
-        "Trwają walki na Arenie! Jeżeli zaczniesz teraz nową aktywność, arena zostanie przerwana — stracisz wszystkie zdobyte nagrody i uruchomi się cooldown 5 godzin. Czy na pewno chcesz kontynuować?",
-        function () {
-          App.doStartForaging(areaId);
-        },
+      App.showNotification(
+        "Jesteś na arenie. Zaczekaj na jej zakończenie.",
+        "error",
       );
       return;
     }
@@ -9025,11 +9897,18 @@ const App = (function () {
         hunting: "polowanie",
         guard: "wartę",
         brewing: "warzenie mikstury",
+        mining: "wydobycie w kopalni",
+        fishing: "wędkowanie",
+        cooking: "gotowanie",
       };
       var actLabel = labels[char.activity.type];
       if (actLabel) {
         var extra =
-          char.activity.type === "brewing" ? " Stracisz zużyte składniki!" : "";
+          char.activity.type === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : char.activity.type === "cooking"
+              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+              : "";
         App.showConfirm(
           "Przerwać aktywność?",
           "Rozpoczęcie zbieractwa przerwie aktualną " +
@@ -9038,7 +9917,7 @@ const App = (function () {
             extra +
             " Kontynuować?",
           function () {
-            App.doStartForaging(areaId);
+            App.doStartForaging(areaId, true);
           },
         );
         return;
@@ -9047,7 +9926,7 @@ const App = (function () {
     App.doStartForaging(areaId);
   };
 
-  App.doStartForaging = async function (areaId) {
+  App.doStartForaging = async function (areaId, force) {
     var token = localStorage.getItem("mg_token");
     try {
       var res = await fetch("/api/game/foraging/start", {
@@ -9056,9 +9935,35 @@ const App = (function () {
           Authorization: "Bearer " + token,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ areaId: areaId }),
+        body: JSON.stringify({ areaId: areaId, force: !!force }),
       });
       var data = await res.json();
+      if (res.status === 409 && data.code === "activity_active") {
+        var _aL = {
+          hunting: "polowanie",
+          guard: "wartę",
+          foraging: "zbieractwo",
+          brewing: "warzenie mikstury",
+          mining: "wydobycie w kopalni",
+          fishing: "wędkowanie",
+          cooking: "gotowanie",
+        };
+        var _ex =
+          data.currentActivity === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : data.currentActivity === "cooking"
+              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+              : "";
+        var _ok = await App.showConfirmAsync(
+          "Twoja postać jest zajęta",
+          "Aktualnie trwa " +
+            (_aL[data.currentActivity] || "inna aktywność") +
+            ". Przerwać i rozpocząć zbieractwo?" +
+            _ex,
+        );
+        if (_ok) App.doStartForaging(areaId, true);
+        return;
+      }
       if (!res.ok) {
         App.showNotification(data.error || "Błąd", "error");
         return;
@@ -9699,19 +10604,16 @@ const App = (function () {
         "Rozpoczęcie warzenia wymaga wyjścia z kopalni. Kontynuować?",
         function () {
           App.mineGame.leave();
-          App.doStartBrewing(potionId);
+          App.doStartBrewing(potionId, true);
         },
       );
       return;
     }
     var _arenaActive = char && char.arenaState && char.arenaState.active;
-    if (_arenaActive && !(char.activity && char.activity.type === "brewing")) {
-      App.showConfirm(
-        "Przerwać arenę?",
-        "Trwają walki na Arenie! Jeżeli zaczniesz teraz nową aktywność, arena zostanie przerwana — stracisz wszystkie zdobyte nagrody i uruchomi się cooldown 5 godzin. Czy na pewno chcesz kontynuować?",
-        function () {
-          App.doStartBrewing(potionId);
-        },
+    if (_arenaActive) {
+      App.showNotification(
+        "Jesteś na arenie. Zaczekaj na jej zakończenie.",
+        "error",
       );
       return;
     }
@@ -9724,13 +10626,24 @@ const App = (function () {
         hunting: "polowanie",
         guard: "wartę",
         foraging: "zbieractwo",
+        mining: "wydobycie w kopalni",
+        fishing: "wędkowanie",
+        cooking: "gotowanie",
       };
       var actLabel = labels[char.activity.type] || "aktywność";
+      var _extraBrew =
+        char.activity.type === "cooking"
+          ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+          : "";
       App.showConfirm(
         "Przerwać aktywność?",
-        "Rozpoczęcie warzenia przerwie aktualną " + actLabel + ". Kontynuować?",
+        "Rozpoczęcie warzenia przerwie aktualną " +
+          actLabel +
+          "." +
+          _extraBrew +
+          " Kontynuować?",
         function () {
-          App.doStartBrewing(potionId);
+          App.doStartBrewing(potionId, true);
         },
       );
       return;
@@ -9738,7 +10651,7 @@ const App = (function () {
     App.doStartBrewing(potionId);
   };
 
-  App.doStartBrewing = async function (potionId) {
+  App.doStartBrewing = async function (potionId, force) {
     var token = localStorage.getItem("mg_token");
     try {
       var res = await fetch("/api/game/alchemy/brew", {
@@ -9747,9 +10660,33 @@ const App = (function () {
           "Content-Type": "application/json",
           Authorization: "Bearer " + token,
         },
-        body: JSON.stringify({ potionId }),
+        body: JSON.stringify({ potionId, force: !!force }),
       });
       var data = await res.json();
+      if (res.status === 409 && data.code === "activity_active") {
+        var _aL = {
+          hunting: "polowanie",
+          guard: "wartę",
+          foraging: "zbieractwo",
+          brewing: "warzenie mikstury",
+          mining: "wydobycie w kopalni",
+          fishing: "wędkowanie",
+          cooking: "gotowanie",
+        };
+        var _ex2 =
+          data.currentActivity === "cooking"
+            ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+            : "";
+        var _ok = await App.showConfirmAsync(
+          "Twoja postać jest zajęta",
+          "Aktualnie trwa " +
+            (_aL[data.currentActivity] || "inna aktywność") +
+            ". Przerwać i rozpocząć warzenie?" +
+            _ex2,
+        );
+        if (_ok) App.doStartBrewing(potionId, true);
+        return;
+      }
       if (!res.ok) {
         App.showNotification(data.error || "Błąd", "error");
         return;
@@ -10006,10 +10943,11 @@ const App = (function () {
     potionIds.forEach(function (potionId) {
       var recipe = App.POTION_RECIPES[potionId];
       if (!recipe) return;
-      var inInv = char.inventory.some(function (i) {
-        return i.itemId === potionId && (i.qty || i.quantity || 0) > 0;
+      var _invItem = char.inventory.find(function (i) {
+        return i.itemId === potionId;
       });
-      if (!inInv) return;
+      var _invQty = _invItem ? _invItem.qty || _invItem.quantity || 0 : 0;
+      if (_invQty <= 0) return;
       var isActive =
         recipe.effectType &&
         char.activeEffects &&
@@ -10033,7 +10971,9 @@ const App = (function () {
           potionId +
           '\')" style="font-size:0.78rem;padding:3px 8px;width:auto;margin-top:0">⚗ Użyj ' +
           esc(recipe.name) +
-          "</button>";
+          " (" +
+          _invQty +
+          ")</button>";
       }
     });
     return html
@@ -10153,7 +11093,36 @@ const App = (function () {
             "</button>",
         );
     }
-    var _myCampId = App.state.myCampId;
+    if (
+      act.type === "fishing" &&
+      App.state._fishingNextCastAt &&
+      _featVis.fishing
+    ) {
+      var _fishRem = Math.max(0, App.state._fishingNextCastAt - now);
+      if (_fishRem > 0)
+        chips.push(
+          '<button class="activity-timer-chip" onclick="App.showSection(\'fishing\')" style="cursor:pointer">🎣 Wędkarstwo: ' +
+            App.formatDuration(_fishRem) +
+            "</button>",
+        );
+    }
+    if (
+      act.type === "cooking" &&
+      act.cookEndTime &&
+      act.cookEndTime > now &&
+      _featVis.cooking
+    ) {
+      var _ckRec = App._COOKING_RECIPES && App._COOKING_RECIPES[act.recipeId];
+      chips.push(
+        '<button class="activity-timer-chip" onclick="App.showSection(\'cooking\')" style="cursor:pointer">🍳 ' +
+          (_ckRec ? esc(_ckRec.name) : "Gotowanie") +
+          ": " +
+          App.formatDuration(act.cookEndTime - now) +
+          "</button>",
+      );
+    }
+    var _myCampId =
+      App.state.myCampId || (App.state.isBanita ? "bandit" : null);
     if (
       _myCampId &&
       App.state.monstrumData &&
@@ -10187,15 +11156,20 @@ const App = (function () {
     }
     if (act.type === "hunting") {
       var _inv = char.inventory || [];
-      var _hunterInInv = _inv.some(function (i) {
-        return i.itemId === "mikstura_lowcy" && (i.qty || i.quantity || 0) > 0;
+      var _hunterInvItem = _inv.find(function (i) {
+        return i.itemId === "mikstura_lowcy";
       });
+      var _hunterQty = _hunterInvItem
+        ? _hunterInvItem.qty || _hunterInvItem.quantity || 0
+        : 0;
       if (
-        _hunterInInv &&
+        _hunterQty > 0 &&
         !(ae.hunterPotion && ae.hunterPotion.expiresAt > now)
       ) {
         chips.push(
-          '<button onclick="App.usePotionFast(\'mikstura_lowcy\')" class="activity-timer-chip" style="color:var(--gold);border-color:var(--gold);cursor:pointer;background:var(--panel2)">⚗ Użyj Miksturę Łowcy</button>',
+          '<button onclick="App.usePotionFast(\'mikstura_lowcy\')" class="activity-timer-chip" style="color:var(--gold);border-color:var(--gold);cursor:pointer;background:var(--panel2)">⚗ Użyj Miksturę Łowcy (' +
+            _hunterQty +
+            ")</button>",
         );
       }
     }
@@ -10333,6 +11307,10 @@ const App = (function () {
         App.state.tavernChatAutoScroll =
           chatEl.scrollTop + chatEl.clientHeight >= chatEl.scrollHeight - 20;
       });
+      chatEl.addEventListener("click", function (e) {
+        var el = e.target.closest("[data-whisper-name]");
+        if (el) App.insertWhisperCommand(el.getAttribute("data-whisper-name"));
+      });
     }
     var inp = document.getElementById("tavern-msg-input");
     if (inp) {
@@ -10372,15 +11350,62 @@ const App = (function () {
     var chatEl = document.getElementById("tavern-chat-messages");
     if (!chatEl) return;
     var msgs = App.state.tavernMessages;
-    if (!msgs.length) {
+    var whispers = App.state.tavernWhispers || [];
+    var allMsgs = whispers.length
+      ? msgs.concat(whispers).sort(function (a, b) {
+          return (a.timestamp || 0) - (b.timestamp || 0);
+        })
+      : msgs;
+    if (!allMsgs.length) {
       chatEl.innerHTML =
         '<div style="color:var(--text3);font-size:0.8rem;padding:6px 0">Brak wiadomości.</div>';
       return;
     }
     var ranks = App.state.tavernRanks || {};
     var _myMentionName = App.state.character && App.state.character.name;
-    chatEl.innerHTML = msgs
+    chatEl.innerHTML = allMsgs
       .map(function (m) {
+        if (m.type === "whisper") {
+          var isSnd =
+            _myMentionName &&
+            m.fromName &&
+            m.fromName.toLowerCase() === _myMentionName.toLowerCase();
+          var fHtml, aHtml;
+          if (isSnd) {
+            fHtml =
+              '<span style="color:#ec4899;font-weight:600">' +
+              esc(m.fromName) +
+              "</span>";
+            aHtml =
+              '<span style="color:#f9a8d4"> → </span><span style="color:#ec4899;font-weight:600;cursor:pointer;text-decoration:underline" data-whisper-name="' +
+              esc(m.toName) +
+              '">' +
+              esc(m.toName) +
+              "</span>";
+          } else {
+            fHtml =
+              '<span style="color:#ec4899;font-weight:600;cursor:pointer;text-decoration:underline" data-whisper-name="' +
+              esc(m.fromName) +
+              '">' +
+              esc(m.fromName) +
+              "</span>";
+            aHtml = '<span style="color:#f9a8d4"> → Ty</span>';
+          }
+          return (
+            '<div class="tav-msg-line">' +
+            '<span class="tav-time" style="color:#ec4899">[' +
+            esc(m.time) +
+            "]</span> " +
+            '<span style="color:#f9a8d4;font-size:0.78rem;font-style:italic">[szept]</span> ' +
+            fHtml +
+            aHtml +
+            '<span style="color:#ec4899">:</span> ' +
+            '<span style="color:#fce7f3">' +
+            App._parseEmojis(esc(m.text)) +
+            "</span>" +
+            "</div>"
+          );
+        }
         if (m.type === "system") {
           return (
             '<div class="tav-msg-line"><span class="tav-text" style="color:var(--text3);font-style:italic">' +
@@ -10411,9 +11436,8 @@ const App = (function () {
           m.campColor ||
           App._getCampColorForUser(m.userId) ||
           null;
-        var nameStyle = rankColor
-          ? ' style="color:' + esc(rankColor) + '"'
-          : "";
+        var nameStyleVal =
+          "cursor:pointer" + (rankColor ? ";color:" + esc(rankColor) : "");
         var titleHtml = m.title
           ? '<span class="tav-title">(' + esc(m.title) + ")</span> "
           : "";
@@ -10437,9 +11461,11 @@ const App = (function () {
           titleHtml +
           levelHtml +
           cmdStar +
-          '<span class="tav-name"' +
-          nameStyle +
-          ">" +
+          '<span class="tav-name" data-whisper-name="' +
+          esc(m.charName) +
+          '" style="' +
+          nameStyleVal +
+          '">' +
           esc(m.charName) +
           "</span>" +
           '<span class="tav-sep">:</span> ' +
@@ -10464,9 +11490,57 @@ const App = (function () {
     if (!inp) return;
     var text = inp.value.trim();
     if (!text) return;
-    if (text.charAt(0) === "/" && App.state.socket) {
-      var cmd = text.slice(1).trim().toLowerCase();
-      App.state.socket.emit("chat_command", { command: cmd });
+    App.state._lastChatInput = text;
+    if (text.charAt(0) === "/") {
+      var spaceIdx = text.indexOf(" ");
+      var cmdName = (
+        spaceIdx === -1 ? text.slice(1) : text.slice(1, spaceIdx)
+      ).toLowerCase();
+      if (cmdName === "szept") {
+        var rest = spaceIdx !== -1 ? text.slice(spaceIdx + 1).trim() : "";
+        var targetName, whisperText;
+        if (rest.charAt(0) === '"') {
+          var closeQuote = rest.indexOf('"', 1);
+          if (closeQuote === -1 || !rest.slice(closeQuote + 1).trim()) {
+            App.showNotification(
+              'Użycie: /szept "nazwa postaci" wiadomość',
+              "error",
+            );
+            return;
+          }
+          targetName = rest.slice(1, closeQuote);
+          whisperText = rest.slice(closeQuote + 1).trim();
+        } else {
+          var spaceIdx2 = rest.indexOf(" ");
+          if (spaceIdx2 === -1 || !rest.slice(spaceIdx2 + 1).trim()) {
+            App.showNotification(
+              "Użycie: /szept nazwa_postaci wiadomość",
+              "error",
+            );
+            return;
+          }
+          targetName = rest.slice(0, spaceIdx2);
+          whisperText = rest.slice(spaceIdx2 + 1).trim();
+        }
+        if (!targetName) {
+          App.showNotification(
+            "Użycie: /szept nazwa_postaci wiadomość",
+            "error",
+          );
+          return;
+        }
+        if (App.state.socket)
+          App.state.socket.emit("whisper", {
+            to: targetName,
+            text: whisperText,
+          });
+        inp.value = "";
+        return;
+      }
+      if (App.state.socket) {
+        var cmd = text.slice(1).trim().toLowerCase();
+        App.state.socket.emit("chat_command", { command: cmd });
+      }
       inp.value = "";
       return;
     }
@@ -10478,6 +11552,97 @@ const App = (function () {
       }
     }
     inp.value = "";
+  };
+
+  App.insertWhisperCommand = function (name) {
+    var inp = document.getElementById("tavern-msg-input");
+    if (!inp) return;
+    inp.value =
+      name.indexOf(" ") !== -1
+        ? '/szept "' + name + '" '
+        : "/szept " + name + " ";
+    inp.focus();
+  };
+
+  App._saveWhispers = function () {
+    try {
+      var userId = App.state.character && App.state.character.userId;
+      if (!userId) return;
+      localStorage.setItem(
+        "mg_whispers_" + userId,
+        JSON.stringify(App.state.tavernWhispers || []),
+      );
+    } catch (e) {}
+  };
+
+  App._loadWhispers = function () {
+    try {
+      var userId = App.state.character && App.state.character.userId;
+      if (!userId) return;
+      var raw = localStorage.getItem("mg_whispers_" + userId);
+      if (raw) App.state.tavernWhispers = JSON.parse(raw);
+    } catch (e) {}
+  };
+
+  App.onWhisperReceived = function (data) {
+    if (!data) return;
+    App.state.tavernWhispers = App.state.tavernWhispers || [];
+    App.state.tavernWhispers.push(data);
+    if (App.state.tavernWhispers.length > 100)
+      App.state.tavernWhispers = App.state.tavernWhispers.slice(-100);
+    App._saveWhispers();
+    var myName = App.state.character && App.state.character.name;
+    var isSender =
+      myName &&
+      data.fromName &&
+      data.fromName.toLowerCase() === myName.toLowerCase();
+    if (!isSender) {
+      App.showNotification(
+        "[Szept] " + data.fromName + ": " + data.text.slice(0, 60),
+        "info",
+      );
+    }
+    if (App.state.currentChatChannel !== "general") return;
+    var chatEl = document.getElementById("tavern-chat-messages");
+    if (!chatEl) return;
+    var wasAtBottom =
+      chatEl.scrollTop + chatEl.clientHeight >= chatEl.scrollHeight - 10;
+    var fromHtml, arrowHtml;
+    if (isSender) {
+      fromHtml =
+        '<span style="color:#ec4899;font-weight:600">' +
+        esc(data.fromName) +
+        "</span>";
+      arrowHtml =
+        '<span style="color:#f9a8d4"> → </span><span style="color:#ec4899;font-weight:600;cursor:pointer;text-decoration:underline" data-whisper-name="' +
+        esc(data.toName) +
+        '">' +
+        esc(data.toName) +
+        "</span>";
+    } else {
+      fromHtml =
+        '<span style="color:#ec4899;font-weight:600;cursor:pointer;text-decoration:underline" data-whisper-name="' +
+        esc(data.fromName) +
+        '">' +
+        esc(data.fromName) +
+        "</span>";
+      arrowHtml = '<span style="color:#f9a8d4"> → Ty</span>';
+    }
+    var line = document.createElement("div");
+    line.className = "tav-msg-line";
+    line.innerHTML =
+      '<span class="tav-time" style="color:#ec4899">[' +
+      esc(data.time) +
+      "]</span> " +
+      '<span style="color:#f9a8d4;font-size:0.78rem;font-style:italic">[szept]</span> ' +
+      fromHtml +
+      arrowHtml +
+      '<span style="color:#ec4899">:</span> ' +
+      '<span style="color:#fce7f3">' +
+      App._parseEmojis(esc(data.text)) +
+      "</span>";
+    chatEl.appendChild(line);
+    if (wasAtBottom) chatEl.scrollTop = chatEl.scrollHeight;
   };
 
   App.tavernRollDice = function () {
@@ -10563,7 +11728,6 @@ const App = (function () {
         m.campColor ||
         App._getCampColorForUser(m.userId) ||
         null;
-      var nameStyle = rankColor ? ' style="color:' + esc(rankColor) + '"' : "";
       var titleHtml = m.title
         ? '<span class="tav-title">(' + esc(m.title) + ")</span> "
         : "";
@@ -10585,9 +11749,11 @@ const App = (function () {
         titleHtml +
         levelHtml +
         cmdStar +
-        '<span class="tav-name"' +
-        nameStyle +
-        ">" +
+        '<span class="tav-name" data-whisper-name="' +
+        esc(m.charName) +
+        '" style="cursor:pointer' +
+        (rankColor ? ";color:" + esc(rankColor) : "") +
+        '">' +
         esc(m.charName) +
         "</span>" +
         '<span class="tav-sep">:</span> ' +
@@ -10778,7 +11944,8 @@ const App = (function () {
         App._getCampColorForUser(m.userId) ||
         null;
     }
-    var nameStyle = rankColor ? ' style="color:' + esc(rankColor) + '"' : "";
+    var nameStyle =
+      "cursor:pointer" + (rankColor ? ";color:" + esc(rankColor) : "");
     var titleHtml = m.title
       ? '<span class="tav-title">(' + esc(m.title) + ")</span> "
       : "";
@@ -10801,9 +11968,11 @@ const App = (function () {
       titleHtml +
       levelHtml +
       cmdStar +
-      '<span class="tav-name"' +
+      '<span class="tav-name" data-whisper-name="' +
+      esc(m.charName) +
+      '" style="' +
       nameStyle +
-      ">" +
+      '">' +
       esc(m.charName) +
       "</span>" +
       '<span class="tav-sep">:</span> ' +
@@ -11257,6 +12426,16 @@ const App = (function () {
           (MATERIAL_BTN_LABELS[t] || t) +
           "</button>";
       });
+      if (types.length > 1) {
+        var isAllSel = targetMaterialType === "all";
+        var disAll = autoActive ? " disabled" : "";
+        html +=
+          '<button class="btn mine-target-btn' +
+          (isAllSel ? " mine-target-btn-active" : "") +
+          '"' +
+          disAll +
+          " onclick=\"App.mineGame.selectMaterial('all')\">🔄 Wszystkie</button>";
+      }
       html += '</div><div class="mine-auto-actions">';
       if (!autoActive) {
         html +=
@@ -11272,9 +12451,13 @@ const App = (function () {
       if (!targetMaterialType) {
         statusMsg = "Wybierz złoże aby rozpocząć";
       } else if (!autoActive) {
+        var _matLabel =
+          targetMaterialType === "all"
+            ? "wszystkich surowców"
+            : MATERIAL_NAMES_PL[targetMaterialType] || targetMaterialType;
         statusMsg =
           "Cel: <strong>" +
-          (MATERIAL_NAMES_PL[targetMaterialType] || targetMaterialType) +
+          _matLabel +
           "</strong> — kliknij Rozpocznij wydobycie";
       } else {
         var me = _me();
@@ -11340,12 +12523,9 @@ const App = (function () {
       var char = App.state.character;
       var _arenaActive = char && char.arenaState && char.arenaState.active;
       if (_arenaActive) {
-        App.showConfirm(
-          "Przerwać arenę?",
-          "Trwają walki na Arenie! Jeżeli zaczniesz teraz nową aktywność, arena zostanie przerwana — stracisz wszystkie zdobyte nagrody i uruchomi się cooldown 5 godzin. Czy na pewno chcesz kontynuować?",
-          function () {
-            _doEnterNow(type);
-          },
+        App.showNotification(
+          "Jesteś na arenie. Zaczekaj na jej zakończenie.",
+          "error",
         );
         return;
       }
@@ -11360,10 +12540,16 @@ const App = (function () {
           guard: "wartę",
           foraging: "zbieractwo",
           brewing: "warzenie mikstury",
+          fishing: "wędkowanie",
+          cooking: "gotowanie",
         };
         var actLabel = actLabels[char.activity.type] || char.activity.type;
         var extra =
-          char.activity.type === "brewing" ? " Stracisz zużyte składniki!" : "";
+          char.activity.type === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : char.activity.type === "cooking"
+              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+              : "";
         App.showConfirm(
           "Wejść do kopalni?",
           "Wejście do kopalni przerwie aktualną " +
@@ -11372,7 +12558,7 @@ const App = (function () {
             extra +
             " Kontynuować?",
           function () {
-            _doEnterNow(type);
+            _doEnterNow(type, true);
           },
         );
         return;
@@ -11380,7 +12566,7 @@ const App = (function () {
       _doEnterNow(type);
     }
 
-    function _doEnterNow(type) {
+    function _doEnterNow(type, force) {
       mineType = type || "main";
       targetMaterialType = null;
       autoActive = false;
@@ -11415,7 +12601,31 @@ const App = (function () {
         }
       };
       document.addEventListener("visibilitychange", _visibilityBound);
-      socket.emit("mine_enter", { mineType: mineType });
+      socket.once("mine_activity_conflict", function (conflictData) {
+        var _aL2 = {
+          hunting: "polowanie",
+          guard: "wartę",
+          foraging: "zbieractwo",
+          brewing: "warzenie mikstury",
+        };
+        var _ex2 =
+          conflictData.currentActivity === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : "";
+        App.showConfirmAsync(
+          "Twoja postać jest zajęta",
+          "Aktualnie trwa " +
+            (_aL2[conflictData.currentActivity] || "inna aktywność") +
+            ". Wejście do kopalni ją przerwie." +
+            _ex2 +
+            " Kontynuować?",
+        ).then(function (ok) {
+          if (ok)
+            socket.emit("mine_enter", { mineType: mineType, force: true });
+          else App.mineGame.leave();
+        });
+      });
+      socket.emit("mine_enter", { mineType: mineType, force: !!force });
       socket.on("mine_state", _onState);
       socket.on("mine_player_joined", _onPlayerJoined);
       socket.on("mine_player_left", _onPlayerLeft);
@@ -11511,7 +12721,7 @@ const App = (function () {
       var best = null,
         bestD = Infinity;
       state.veins.forEach(function (v) {
-        if (v.materialType !== matType) return;
+        if (matType !== "all" && v.materialType !== matType) return;
         var d = Math.hypot(v.x - x, v.y - y);
         if (d < bestD) {
           bestD = d;
@@ -11578,7 +12788,11 @@ const App = (function () {
     function selectMaterial(type) {
       if (autoActive) return;
       var types = MINE_MATERIAL_TYPES[mineType] || [];
-      if (types.indexOf(type) === -1) return;
+      if (type === "all") {
+        if (types.length < 2) return;
+      } else {
+        if (types.indexOf(type) === -1) return;
+      }
       targetMaterialType = targetMaterialType === type ? null : type;
       _updateAutoUI();
     }
@@ -11623,9 +12837,15 @@ const App = (function () {
         var col = matColors[v.type] || matColors.normal;
         var matLabels = VEIN_LABELS[v.materialType] || VEIN_LABELS.ore;
         var isTarget =
-          targetMaterialType && v.materialType === targetMaterialType;
+          targetMaterialType &&
+          (targetMaterialType === "all" ||
+            v.materialType === targetMaterialType);
         var isNextTarget = targetVein && v.id === targetVein.id;
-        var dim = !!(targetMaterialType && !isTarget);
+        var dim = !!(
+          targetMaterialType &&
+          targetMaterialType !== "all" &&
+          !isTarget
+        );
         ctx.save();
         ctx.globalAlpha = dim ? 0.28 : 1;
         ctx.shadowBlur = isNextTarget ? 30 : isTarget ? 16 : 8;
@@ -11775,7 +12995,11 @@ const App = (function () {
     function _onRestoreMaterial(data) {
       if (!data || !data.materialType) return;
       var validTypes = MINE_MATERIAL_TYPES[mineType] || [];
-      if (validTypes.indexOf(data.materialType) === -1) return;
+      if (data.materialType === "all") {
+        if (validTypes.length < 2) return;
+      } else {
+        if (validTypes.indexOf(data.materialType) === -1) return;
+      }
       targetMaterialType = data.materialType;
       autoActive = true;
       startMiningSent = false;
@@ -13952,6 +15176,13 @@ const App = (function () {
 
   App.attemptBurglary = async function () {
     var char = App.state.character;
+    if (char && char.arenaState && char.arenaState.active) {
+      App.showNotification(
+        "Jesteś na arenie. Zaczekaj na jej zakończenie.",
+        "error",
+      );
+      return;
+    }
     var msg =
       "50% szans na sukces. Niezależnie od wyniku — następna próba możliwa dopiero za 5 godzin.";
     if (
@@ -13965,19 +15196,24 @@ const App = (function () {
         guard: "Warta",
         brewing: "Warzenie mikstur",
         foraging: "Zbieractwo",
+        mining: "Wydobycie w kopalni",
+        fishing: "Wędkowanie",
+        cooking: "Gotowanie",
       };
       var actName = actNames[char.activity.type] || char.activity.type;
       msg +=
         "\n\nMasz aktywną aktywność: " + actName + ". Włamanie ją przerwie.";
       if (char.activity.type === "brewing")
-        msg += " Stracisz wszystkie składniki z kolejki warzenia.";
+        msg += " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku.";
+      if (char.activity.type === "cooking")
+        msg += " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku.";
     }
     var ok = await App.showConfirmAsync("Włamać się do Górnego Miasta?", msg);
     if (!ok) return;
-    App._doBurglary();
+    App._doBurglary(true);
   };
 
-  App._doBurglary = async function () {
+  App._doBurglary = async function (force) {
     var btn = document.getElementById("burglary-btn");
     if (btn) {
       btn.disabled = true;
@@ -13988,9 +15224,41 @@ const App = (function () {
         method: "POST",
         headers: {
           Authorization: "Bearer " + localStorage.getItem("mg_token"),
+          "Content-Type": "application/json",
         },
+        body: JSON.stringify({ force: !!force }),
       });
       var data = await r.json();
+      if (r.status === 409 && data.code === "activity_active") {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "🔓 Włam się do Górnego Miasta";
+        }
+        var _aL = {
+          hunting: "polowanie",
+          guard: "wartę",
+          foraging: "zbieractwo",
+          brewing: "warzenie mikstury",
+          mining: "wydobycie w kopalni",
+          fishing: "wędkowanie",
+          cooking: "gotowanie",
+        };
+        var _ex =
+          data.currentActivity === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : data.currentActivity === "cooking"
+              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+              : "";
+        var _ok = await App.showConfirmAsync(
+          "Twoja postać jest zajęta",
+          "Aktualnie trwa " +
+            (_aL[data.currentActivity] || "inna aktywność") +
+            ". Przerwać i podjąć włamanie?" +
+            _ex,
+        );
+        if (_ok) App._doBurglary(true);
+        return;
+      }
       if (!r.ok) {
         App.showNotification(data.error || "Błąd", "error");
         if (btn) {
@@ -14813,6 +16081,181 @@ const App = (function () {
     }
   };
 
+  App.renderBarber = function () {
+    var container = document.getElementById("barber-container");
+    if (!container) return;
+    var char = App.state.character;
+    if (!char) {
+      container.innerHTML =
+        '<div style="color:var(--text3)">Brak danych postaci.</div>';
+      return;
+    }
+    var BARBER_COST = 5000;
+    var canAfford = (char.gold || 0) >= BARBER_COST;
+    var html =
+      '<div class="panel-box"><div class="panel-box-body" style="padding:30px 20px"><div class="daily-reward-box">';
+    html +=
+      '<div style="font-size:3rem;line-height:1;margin-bottom:4px">✂</div>';
+    html += '<div class="dr-title">Golibroda</div>';
+    html +=
+      '<div class="dr-subtitle">Doświadczony golibroda z Khorinis potrafi zmienić Twój wygląd — fryzurę, barwę stroju i kolory spodni. Jego usługi są drogie, ale efekt niepowtarzalny.</div>';
+    html += '<div style="margin:20px 0">';
+    html +=
+      '<button class="btn btn-primary" style="max-width:360px" onclick="App.openBarberModal()"' +
+      (canAfford ? "" : " disabled") +
+      ">Udaj się do golibrody (zmiana wyglądu postaci) " +
+      BARBER_COST +
+      " złota</button>";
+    if (!canAfford) {
+      html +=
+        '<div style="font-size:0.8rem;color:var(--text3);margin-top:8px">Potrzebujesz ' +
+        BARBER_COST +
+        ' złota. Masz: <strong style="color:var(--gold)">' +
+        (char.gold || 0) +
+        "</strong></div>";
+    }
+    html += "</div></div></div></div>";
+    container.innerHTML = html;
+  };
+
+  App.openBarberModal = function () {
+    var char = App.state.character;
+    if (!char) return;
+    if (document.getElementById("barber-modal")) return;
+    var hairColor = char.hairColor || "#4a3728";
+    var shirtColor = char.shirtColor || "#8b6914";
+    var pantsColor = char.pantsColor || "#2d4a1a";
+    var modal = document.createElement("div");
+    modal.id = "barber-modal";
+    modal.style.cssText =
+      "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.75);z-index:9999;display:flex;align-items:center;justify-content:center;";
+    modal.innerHTML =
+      '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:28px 24px;max-width:340px;width:90%;text-align:center;box-shadow:0 8px 40px rgba(0,0,0,0.5)">' +
+      '<div style="font-size:1.1rem;font-weight:700;color:var(--text);margin-bottom:4px">Zmiana wyglądu postaci</div>' +
+      '<div style="font-size:0.8rem;color:var(--text3);margin-bottom:18px">Koszt: <strong style="color:var(--gold)">5000 złota</strong></div>' +
+      '<div style="display:flex;justify-content:center;margin-bottom:18px">' +
+      '<svg id="barber-preview-svg" width="80" height="120" viewBox="0 0 80 120">' +
+      '<rect x="30" y="6" width="20" height="22" rx="2" fill="#f0c8a0"/>' +
+      '<rect x="30" y="6" width="20" height="7" rx="2" id="bp-hair" fill="' +
+      hairColor +
+      '"/>' +
+      '<rect x="28" y="16" width="4" height="4" rx="1" fill="#2a1a0a"/>' +
+      '<rect x="48" y="16" width="4" height="4" rx="1" fill="#2a1a0a"/>' +
+      '<rect x="37" y="22" width="6" height="3" rx="1" fill="#c8906a"/>' +
+      '<rect x="24" y="28" width="32" height="26" rx="2" id="bp-shirt" fill="' +
+      shirtColor +
+      '"/>' +
+      '<rect x="12" y="28" width="12" height="22" rx="2" id="bp-arm1" fill="' +
+      shirtColor +
+      '"/>' +
+      '<rect x="56" y="28" width="12" height="22" rx="2" id="bp-arm2" fill="' +
+      shirtColor +
+      '"/>' +
+      '<rect x="12" y="48" width="10" height="8" rx="1" fill="#f0c8a0"/>' +
+      '<rect x="58" y="48" width="10" height="8" rx="1" fill="#f0c8a0"/>' +
+      '<rect x="24" y="54" width="32" height="28" rx="2" id="bp-pants" fill="' +
+      pantsColor +
+      '"/>' +
+      '<rect x="24" y="66" width="13" height="20" rx="2" id="bp-leg1" fill="' +
+      pantsColor +
+      '"/>' +
+      '<rect x="43" y="66" width="13" height="20" rx="2" id="bp-leg2" fill="' +
+      pantsColor +
+      '"/>' +
+      '<rect x="22" y="84" width="14" height="8" rx="2" fill="#3a2818"/>' +
+      '<rect x="44" y="84" width="14" height="8" rx="2" fill="#3a2818"/>' +
+      "</svg>" +
+      "</div>" +
+      '<div class="color-row" style="justify-content:center;gap:16px;margin-bottom:20px">' +
+      '<div class="color-group"><label style="font-size:0.78rem">Włosy</label><input type="color" id="barber-color-hair" value="' +
+      hairColor +
+      '"></div>' +
+      '<div class="color-group"><label style="font-size:0.78rem">Koszulka</label><input type="color" id="barber-color-shirt" value="' +
+      shirtColor +
+      '"></div>' +
+      '<div class="color-group"><label style="font-size:0.78rem">Spodnie</label><input type="color" id="barber-color-pants" value="' +
+      pantsColor +
+      '"></div>' +
+      "</div>" +
+      '<div style="display:flex;gap:10px;justify-content:center">' +
+      '<button class="btn btn-secondary" onclick="App.closeBarberModal()" style="flex:1;max-width:130px">Anuluj</button>' +
+      '<button class="btn btn-primary" id="barber-confirm-btn" onclick="App.confirmBarberChange()" style="flex:1;max-width:180px">Zmień wygląd (5000 złota)</button>' +
+      "</div>" +
+      "</div>";
+    document.body.appendChild(modal);
+    var pairs = [
+      ["barber-color-hair", ["bp-hair"]],
+      ["barber-color-shirt", ["bp-shirt", "bp-arm1", "bp-arm2"]],
+      ["barber-color-pants", ["bp-pants", "bp-leg1", "bp-leg2"]],
+    ];
+    pairs.forEach(function (pair) {
+      var picker = document.getElementById(pair[0]);
+      if (!picker) return;
+      picker.addEventListener("input", function () {
+        pair[1].forEach(function (sid) {
+          var el = document.getElementById(sid);
+          if (el) el.setAttribute("fill", picker.value);
+        });
+      });
+    });
+  };
+
+  App.closeBarberModal = function () {
+    var modal = document.getElementById("barber-modal");
+    if (modal) modal.parentNode.removeChild(modal);
+  };
+
+  App.confirmBarberChange = async function () {
+    var char = App.state.character;
+    if (!char) return;
+    var BARBER_COST = 5000;
+    if ((char.gold || 0) < BARBER_COST) {
+      App.showNotification(
+        "Za mało złota (potrzeba " + BARBER_COST + ")",
+        "error",
+      );
+      return;
+    }
+    var hairColor = (document.getElementById("barber-color-hair") || {}).value;
+    var shirtColor = (document.getElementById("barber-color-shirt") || {})
+      .value;
+    var pantsColor = (document.getElementById("barber-color-pants") || {})
+      .value;
+    if (!hairColor || !shirtColor || !pantsColor) return;
+    var btn = document.getElementById("barber-confirm-btn");
+    if (btn) btn.disabled = true;
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/game/barber/change-appearance", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({
+          hairColor: hairColor,
+          shirtColor: shirtColor,
+          pantsColor: pantsColor,
+        }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        if (btn) btn.disabled = false;
+        return;
+      }
+      App.state.character = data.character || App.state.character;
+      App.fixServerTimestamps(App.state.character);
+      App.updateCharacterUI(App.state.character);
+      App.closeBarberModal();
+      App.renderBarber();
+      App.showNotification("Wygląd postaci zmieniony!", "success");
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+      if (btn) btn.disabled = false;
+    }
+  };
+
   App._prefetchCampState = async function () {
     var token = localStorage.getItem("mg_token");
     try {
@@ -14823,9 +16266,11 @@ const App = (function () {
       var data = await res.json();
       App.state.campData = data.camps;
       App.state.myCampId = data.myCampId || null;
+      App.state.campKickBanUntil = data.campKickBanUntil || null;
+      App.state.isBanita = data.isBanita || false;
       App.renderActiveChatMessages();
       App.updateChatChannelSwitcher();
-      if (App.state.myCampId) App._checkMonstrumBlink();
+      if (App.state.myCampId || App.state.isBanita) App._checkMonstrumBlink();
       if (App.state.myCampId) App._fetchWarStateForAlert();
       if (App.state.currentSection === "guard") App.renderGuardView();
     } catch (e) {}
@@ -14928,7 +16373,7 @@ const App = (function () {
   };
 
   App._checkMonstrumBlink = async function () {
-    var myCampId = App.state.myCampId;
+    var myCampId = App.state.myCampId || (App.state.isBanita ? "bandit" : null);
     if (!myCampId) return;
     var token = localStorage.getItem("mg_token");
     try {
@@ -15015,8 +16460,12 @@ const App = (function () {
       var data = await res.json();
       App.state.campData = data.camps;
       App.state.myCampId = data.myCampId || null;
+      App.state.campKickBanUntil = data.campKickBanUntil || null;
+      App.state.isBanita = data.isBanita || false;
+      App.state.banitaMembers = data.banitaMembers || [];
       App._renderCampUI(container, data);
       App.renderActiveChatMessages();
+      App._startKickBanCountdown();
     } catch (e) {
     } finally {
       App.state._campFetchInProgress = false;
@@ -15028,61 +16477,86 @@ const App = (function () {
     var camps = data.camps || App.state.campData || {};
     var char = App.state.character;
     var html = "";
+    var isBanita = data.isBanita || App.state.isBanita || false;
     if (!myCampId) {
-      html += '<div class="panel-box"><div class="panel-box-body">';
-      html +=
-        "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:1rem;margin-bottom:10px\">Obozy Khorinis</div>";
-      html +=
-        '<div style="color:var(--text2);font-size:0.87rem;margin-bottom:6px">Wybierz swój obóz. <strong style="color:#e0b84b">Decyzja jest nieodwracalna — nie możesz zmienić obozu.</strong></div>';
-      if ((char.level || 1) < 15) {
-        html +=
-          '<div style="color:#e05555;font-size:0.84rem;margin-bottom:14px">⚠ Wymagany poziom 15. Jesteś na poziomie ' +
-          esc(String(char.level || 1)) +
-          ".</div>";
+      if (isBanita) {
+        html += App._renderBanditCampUI(data);
       } else {
-        html +=
-          '<div style="color:var(--text3);font-size:0.83rem;margin-bottom:14px">Wymagany poziom: 15</div>';
-      }
-      html +=
-        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:4px">';
-      var CAMP_IDS = ["swamp", "old", "new"];
-      for (var ci = 0; ci < CAMP_IDS.length; ci++) {
-        var cid = CAMP_IDS[ci];
-        var camp = camps[cid];
-        if (!camp) continue;
-        var borderColor = camp.color || "#888";
-        var canJoin = (char.level || 1) >= 15;
-        html +=
-          '<div style="background:var(--panel2);border:1px solid ' +
-          esc(borderColor) +
-          ";border-left:4px solid " +
-          esc(borderColor) +
-          ';border-radius:4px;padding:16px">';
-        html +=
-          "<div style=\"font-family:'Cinzel',serif;color:" +
-          esc(borderColor) +
-          ';font-size:0.95rem;margin-bottom:8px">' +
-          esc(camp.name) +
-          "</div>";
-        html +=
-          '<div style="color:var(--text3);font-size:0.82rem;margin-bottom:12px">' +
-          esc(String(camp.memberCount || 0)) +
-          " członków</div>";
-        if (camp.commander) {
+        var kickBanUntil =
+          data.campKickBanUntil || App.state.campKickBanUntil || null;
+        if (kickBanUntil && kickBanUntil > Date.now()) {
+          html += '<div class="panel-box"><div class="panel-box-body">';
           html +=
-            '<div style="font-size:0.82rem;color:var(--text2);margin-bottom:10px">Dowódca: <span style="color:var(--gold)">' +
-            esc(camp.commander.charName) +
-            "</span></div>";
-        }
-        if (canJoin) {
+            "<div style=\"font-family:'Cinzel',serif;color:#c05050;font-size:1rem;margin-bottom:14px\">Wyrzucony z obozu</div>";
           html +=
-            '<button class="btn btn-primary btn-sm" onclick="App.joinCamp(\'' +
-            esc(cid) +
-            '\')" style="font-size:0.82rem;padding:6px 16px">Dołącz</button>';
+            '<div style="color:var(--text2);font-size:0.87rem;margin-bottom:18px">Zostałeś wyrzucony z obozu. Możesz wybrać nowy obóz dopiero po upływie kary.</div>';
+          html +=
+            '<div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:18px;text-align:center">';
+          html +=
+            '<div style="color:var(--text3);font-size:0.78rem;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em">Czas do końca zakazu</div>';
+          html +=
+            '<div id="camp-kick-ban-timer" style="font-family:\'Cinzel\',serif;font-size:1.5rem;color:#c05050;letter-spacing:0.04em">' +
+            App._formatKickBanTimer(kickBanUntil) +
+            "</div>";
+          html += "</div>";
+          html += "</div></div>";
+        } else {
+          html += '<div class="panel-box"><div class="panel-box-body">';
+          html +=
+            "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:1rem;margin-bottom:10px\">Obozy Khorinis</div>";
+          html +=
+            '<div style="color:var(--text2);font-size:0.87rem;margin-bottom:6px">Wybierz swój obóz. <strong style="color:#e0b84b">Decyzja jest nieodwracalna — nie możesz zmienić obozu.</strong></div>';
+          if ((char.level || 1) < 15) {
+            html +=
+              '<div style="color:#e05555;font-size:0.84rem;margin-bottom:14px">⚠ Wymagany poziom 15. Jesteś na poziomie ' +
+              esc(String(char.level || 1)) +
+              ".</div>";
+          } else {
+            html +=
+              '<div style="color:var(--text3);font-size:0.83rem;margin-bottom:14px">Wymagany poziom: 15</div>';
+          }
+          html +=
+            '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:4px">';
+          var CAMP_IDS = ["swamp", "old", "new"];
+          for (var ci = 0; ci < CAMP_IDS.length; ci++) {
+            var cid = CAMP_IDS[ci];
+            var camp = camps[cid];
+            if (!camp) continue;
+            var borderColor = camp.color || "#888";
+            var canJoin = (char.level || 1) >= 15;
+            html +=
+              '<div style="background:var(--panel2);border:1px solid ' +
+              esc(borderColor) +
+              ";border-left:4px solid " +
+              esc(borderColor) +
+              ';border-radius:4px;padding:16px">';
+            html +=
+              "<div style=\"font-family:'Cinzel',serif;color:" +
+              esc(borderColor) +
+              ';font-size:0.95rem;margin-bottom:8px">' +
+              esc(camp.name) +
+              "</div>";
+            html +=
+              '<div style="color:var(--text3);font-size:0.82rem;margin-bottom:12px">' +
+              esc(String(camp.memberCount || 0)) +
+              " członków</div>";
+            if (camp.commander) {
+              html +=
+                '<div style="font-size:0.82rem;color:var(--text2);margin-bottom:10px">Dowódca: <span style="color:var(--gold)">' +
+                esc(camp.commander.charName) +
+                "</span></div>";
+            }
+            if (canJoin) {
+              html +=
+                '<button class="btn btn-primary btn-sm" onclick="App.joinCamp(\'' +
+                esc(cid) +
+                '\')" style="font-size:0.82rem;padding:6px 16px">Dołącz</button>';
+            }
+            html += "</div>";
+          }
+          html += "</div></div></div>";
         }
-        html += "</div>";
       }
-      html += "</div></div></div>";
     } else {
       var myCamp = camps[myCampId];
       if (!myCamp) {
@@ -15176,7 +16650,10 @@ const App = (function () {
       html += "</div>";
     }
     container.innerHTML = html;
-    if (myCampId && activeTab === "monstrum") {
+    if (!myCampId && isBanita) {
+      App.state.campTab = "monstrum";
+      App.setBanditTab(App.state.banditCampTab || "monstrum");
+    } else if (myCampId && activeTab === "monstrum") {
       var innerEl = document.getElementById("camp-tab-inner");
       if (innerEl) App._fetchAndRenderMonstrum(innerEl, myCampId);
     }
@@ -15185,9 +16662,238 @@ const App = (function () {
     }
   };
 
+  App._renderBanditCampUI = function (data) {
+    var kickBanUntil =
+      data.campKickBanUntil || App.state.campKickBanUntil || null;
+    var now = Date.now();
+    var banExpired = !kickBanUntil || kickBanUntil <= now;
+    var activeTab = App.state.banditCampTab || "monstrum";
+    var monstrumBlink = App.state.campMonsterBlink
+      ? ";animation:ticket-blink 1s ease-in-out infinite"
+      : "";
+    var html = "";
+    html +=
+      '<div style="background:var(--panel2);border:1px solid #a03030;border-left:5px solid #a03030;border-radius:4px;padding:14px 18px;margin-bottom:14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap">';
+    html +=
+      "<div style=\"font-family:'Cinzel',serif;color:#c05050;font-size:1.05rem\">Obóz Banitów dla ciężkich skazańców</div>";
+    html +=
+      '<div style="font-size:0.82rem;color:var(--text3)">Status: <span style="color:#c05050;font-weight:600">Banita</span></div>';
+    html += "</div>";
+    if (!banExpired) {
+      html += '<div class="panel-box"><div class="panel-box-body">';
+      html +=
+        '<div style="color:var(--text2);font-size:0.86rem;margin-bottom:14px">Przebywasz w Obozie Banitów dla ciężkich skazańców. Możliwość dołączenia do normalnego obozu odblokowuje się za:</div>';
+      html +=
+        '<div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:14px;text-align:center">';
+      html +=
+        '<div style="color:var(--text3);font-size:0.78rem;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em">Czas do końca kary</div>';
+      html +=
+        '<div id="camp-kick-ban-timer" style="font-family:\'Cinzel\',serif;font-size:1.5rem;color:#c05050;letter-spacing:0.04em">' +
+        App._formatKickBanTimer(kickBanUntil) +
+        "</div>";
+      html += "</div>";
+      html += "</div></div>";
+    } else {
+      html +=
+        '<div class="panel-box"><div class="panel-box-body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">';
+      html +=
+        '<div style="color:var(--text2);font-size:0.86rem;flex:1">Kara minęła. Możesz opuścić Obóz Banitów i dołączyć do normalnego obozu — lub zostać tutaj tak długo jak chcesz.</div>';
+      html +=
+        '<button class="btn btn-secondary btn-sm" onclick="App.leaveBanditCamp()" style="font-size:0.83rem;white-space:nowrap">Opuść Obóz Banitów</button>';
+      html += "</div></div>";
+    }
+    html +=
+      '<div style="display:flex;gap:4px;margin-bottom:12px;justify-content:center;flex-wrap:wrap">';
+    html +=
+      '<button id="bandit-tab-btn-banici" class="btn btn-' +
+      (activeTab === "banici" ? "primary" : "secondary") +
+      ' btn-sm" onclick="App.setBanditTab(\'banici\')" style="font-size:0.83rem;padding:5px 0;width:110px">Banici</button>';
+    html +=
+      '<button id="bandit-tab-btn-obozy" class="btn btn-' +
+      (activeTab === "obozy" ? "primary" : "secondary") +
+      ' btn-sm" onclick="App.setBanditTab(\'obozy\')" style="font-size:0.83rem;padding:5px 0;width:110px">Obozy</button>';
+    html +=
+      '<button id="bandit-tab-btn-monstrum" class="btn btn-' +
+      (activeTab === "monstrum" ? "primary" : "secondary") +
+      ' btn-sm" onclick="App.setBanditTab(\'monstrum\')" style="font-size:0.83rem;padding:5px 0;width:110px' +
+      monstrumBlink +
+      '">Monstrum</button>';
+    html += "</div>";
+    html += '<div id="bandit-tab-inner"></div>';
+    return html;
+  };
+
+  App.leaveBanditCamp = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/camps/leave-bandit", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.state.isBanita = false;
+      App.state.campKickBanUntil = null;
+      App.renderCamp();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
+  App.setBanditTab = function (tab) {
+    App.state.banditCampTab = tab;
+    if (tab === "monstrum") {
+      App.state.campMonsterBlink = false;
+      var campBtn = document.getElementById("nav-camp");
+      if (campBtn) campBtn.classList.remove("ticket-unread");
+    }
+    ["banici", "obozy", "monstrum"].forEach(function (t) {
+      var btn = document.getElementById("bandit-tab-btn-" + t);
+      if (!btn) return;
+      btn.className =
+        "btn btn-" + (t === tab ? "primary" : "secondary") + " btn-sm";
+      btn.style.cssText = "font-size:0.83rem;padding:5px 0;width:110px";
+    });
+    var inner = document.getElementById("bandit-tab-inner");
+    if (!inner) return;
+    if (tab === "monstrum") {
+      inner.innerHTML = '<div id="bandit-monstrum-inner"></div>';
+      var monstEl = document.getElementById("bandit-monstrum-inner");
+      if (monstEl) App._fetchAndRenderMonstrum(monstEl, "bandit");
+    } else if (tab === "obozy") {
+      inner.innerHTML = App._renderBanditCampsTabHTML();
+    } else {
+      inner.innerHTML = App._renderBanitaMembersHTML(
+        App.state.banitaMembers || [],
+      );
+    }
+  };
+
+  App._renderBanditCampsTabHTML = function () {
+    var allCamps = App.state.campData || {};
+    var CAMP_IDS = ["swamp", "old", "new"];
+    var BONUS_NAMES = {
+      xp10: "+10% EXP z polowania",
+      dmg10: "+10 obrażeń w walce",
+      guard30: "+30% złota z warty",
+      brew5: "Warzenie w 5 minut",
+    };
+    var html =
+      '<div class="panel-box"><div class="panel-box-body"><div style="display:grid;gap:10px">';
+    for (var ci = 0; ci < CAMP_IDS.length; ci++) {
+      var cid = CAMP_IDS[ci];
+      var cd = allCamps[cid];
+      if (!cd) continue;
+      var borderC = cd.color || "#888";
+      html +=
+        '<div style="background:var(--panel2);border:1px solid ' +
+        esc(borderC) +
+        ";border-left:4px solid " +
+        esc(borderC) +
+        ';border-radius:4px;padding:12px 14px">';
+      html +=
+        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">';
+      html +=
+        "<span style=\"font-family:'Cinzel',serif;color:" +
+        esc(borderC) +
+        ';font-size:0.92rem">' +
+        esc(cd.name) +
+        "</span>";
+      html += "</div>";
+      html +=
+        '<div style="display:flex;gap:18px;font-size:0.82rem;flex-wrap:wrap">';
+      html +=
+        '<span style="color:var(--text3)">Członkowie: <strong style="color:var(--text2)">' +
+        (cd.memberCount || 0) +
+        "</strong></span>";
+      if (cd.commander) {
+        html +=
+          '<span style="color:var(--text3)">Dowódca: <strong style="color:var(--gold)">' +
+          esc(cd.commander.charName) +
+          "</strong></span>";
+      } else {
+        html +=
+          '<span style="color:var(--text3)">Dowódca: <em style="color:var(--text3)">brak</em></span>';
+      }
+      if (cd.bonus) {
+        html +=
+          '<span style="color:var(--text3)">Bonus: <strong style="color:#4ab04a">' +
+          esc(BONUS_NAMES[cd.bonus.type] || cd.bonus.type) +
+          "</strong></span>";
+      } else {
+        html +=
+          '<span style="color:var(--text3)">Bonus: <em style="color:var(--text3)">nieaktywny</em></span>';
+      }
+      html += "</div></div>";
+    }
+    html += "</div></div></div>";
+    return html;
+  };
+
+  App._renderBanitaMembersHTML = function (members) {
+    var html = '<div class="panel-box"><div class="panel-box-body">';
+    if (!members || members.length === 0) {
+      html +=
+        '<div style="color:var(--text3);font-size:0.86rem">Brak banitów.</div>';
+    } else {
+      var myUid = App.state.character && App.state.character.userId;
+      html += '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch">';
+      html +=
+        '<table style="width:100%;border-collapse:collapse;font-size:0.85rem;table-layout:fixed">';
+      html +=
+        '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"></colgroup>';
+      html += "<thead><tr>";
+      html +=
+        '<th style="text-align:left;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">#</th>';
+      html +=
+        '<th style="text-align:left;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Postać</th>';
+      html +=
+        '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Poz.</th>';
+      html +=
+        '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)" title="Atak + Obrona">Siła</th>';
+      html += "</tr></thead><tbody>";
+      for (var i = 0; i < members.length; i++) {
+        var m = members[i];
+        var meBadge =
+          m.userId === myUid
+            ? ' <span style="font-size:0.68rem;color:var(--text3);white-space:nowrap">(ty)</span>'
+            : "";
+        html += '<tr style="border-bottom:1px solid var(--border2)">';
+        html +=
+          '<td style="padding:5px 6px;color:var(--text3)">' + (i + 1) + "</td>";
+        html +=
+          '<td style="padding:5px 6px;color:#c05050;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+          esc(m.charName) +
+          meBadge +
+          "</td>";
+        html +=
+          '<td style="padding:5px 6px;text-align:right;color:var(--text2);white-space:nowrap">' +
+          esc(String(m.level || 1)) +
+          "</td>";
+        html +=
+          '<td style="padding:5px 6px;text-align:right;color:var(--text2);white-space:nowrap">' +
+          esc(String(m.strength || 0)) +
+          "</td>";
+        html += "</tr>";
+      }
+      html += "</tbody></table></div>";
+    }
+    html += "</div></div>";
+    return html;
+  };
+
   App._renderCampTabContent = function (tab, camp, myCampId, char) {
     var myUserId = char && char.userId;
     if (tab === "members") {
+      var amCommander = !!(
+        camp.commander && camp.commander.userId === myUserId
+      );
       var html = '<div class="panel-box"><div class="panel-box-body">';
       if (!camp.members || camp.members.length === 0) {
         html +=
@@ -15197,8 +16903,13 @@ const App = (function () {
           '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch">';
         html +=
           '<table style="width:100%;border-collapse:collapse;font-size:0.85rem;table-layout:fixed">';
-        html +=
-          '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"><col style="width:48px"></colgroup>';
+        if (amCommander) {
+          html +=
+            '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"><col style="width:48px"><col style="width:70px"></colgroup>';
+        } else {
+          html +=
+            '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"><col style="width:48px"></colgroup>';
+        }
         html += "<thead><tr>";
         html +=
           '<th style="text-align:left;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">#</th>';
@@ -15210,6 +16921,9 @@ const App = (function () {
           '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)" title="Reputacja zdobyta przez pokonywanie potworów obozu">Rep.</th>';
         html +=
           '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)" title="Atak + Obrona">Siła</th>';
+        if (amCommander)
+          html +=
+            '<th style="text-align:right;padding:4px 6px;border-bottom:1px solid var(--border)"></th>';
         html += "</tr></thead>";
         html += "<tbody>";
         for (var i = 0; i < camp.members.length; i++) {
@@ -15247,6 +16961,20 @@ const App = (function () {
             '<td style="padding:5px 6px;text-align:right;color:var(--text2);white-space:nowrap">' +
             esc(String(m.strength || 0)) +
             "</td>";
+          if (amCommander) {
+            var kickBtn =
+              m.userId !== myUserId
+                ? '<button data-uid="' +
+                  esc(m.userId) +
+                  '" data-name="' +
+                  esc(m.charName) +
+                  '" onclick="App.kickCampMember(this.dataset.uid,this.dataset.name)" style="font-size:0.73rem;padding:2px 7px;color:#c05050;border:1px solid #c05050;border-radius:3px;background:transparent;cursor:pointer;white-space:nowrap">Wyrzuć</button>'
+                : "";
+            html +=
+              '<td style="padding:5px 6px;text-align:right;white-space:nowrap">' +
+              kickBtn +
+              "</td>";
+          }
           html += "</tr>";
         }
         html += "</tbody></table></div>";
@@ -15278,9 +17006,9 @@ const App = (function () {
             var voteBtn = "";
             if (camp.canVote && !isMyVote) {
               voteBtn =
-                ' <button class="btn btn-secondary btn-sm" onclick="App.campVote(\'' +
+                ' <button class="btn btn-secondary btn-sm" data-uid="' +
                 esc(m.userId) +
-                '\')" style="font-size:0.78rem;padding:3px 10px">Zagłosuj</button>';
+                '" onclick="App.campVote(this.dataset.uid)" style="font-size:0.78rem;padding:3px 10px">Zagłosuj</button>';
             } else if (isMyVote) {
               voteBtn =
                 ' <span style="font-size:0.78rem;color:var(--gold)">✓ Twój głos</span>';
@@ -15589,6 +17317,12 @@ const App = (function () {
           }
           App.state.campData = data.camps;
           App.state.myCampId = data.myCampId;
+          App.state.campKickBanUntil = null;
+          App.state.isBanita = false;
+          if (App.state._kickBanInterval) {
+            clearInterval(App.state._kickBanInterval);
+            App.state._kickBanInterval = null;
+          }
           App.showNotification("Dołączyłeś do obozu!", "success");
           App.renderCamp();
         } catch (e) {
@@ -15598,7 +17332,88 @@ const App = (function () {
     );
   };
 
+  App._formatKickBanTimer = function (until) {
+    var ms = Math.max(0, until - Date.now());
+    if (ms <= 0) return "00:00:00";
+    var totalSec = Math.floor(ms / 1000);
+    var h = Math.floor(totalSec / 3600);
+    var m = Math.floor((totalSec % 3600) / 60);
+    var s = totalSec % 60;
+    return (
+      String(h).padStart(2, "0") +
+      ":" +
+      String(m).padStart(2, "0") +
+      ":" +
+      String(s).padStart(2, "0")
+    );
+  };
+
+  App._startKickBanCountdown = function () {
+    if (App.state._kickBanInterval) {
+      clearInterval(App.state._kickBanInterval);
+      App.state._kickBanInterval = null;
+    }
+    var until = App.state.campKickBanUntil;
+    if (!until || until <= Date.now()) return;
+    App.state._kickBanInterval = setInterval(function () {
+      var el = document.getElementById("camp-kick-ban-timer");
+      if (!el) {
+        clearInterval(App.state._kickBanInterval);
+        App.state._kickBanInterval = null;
+        return;
+      }
+      var now = Date.now();
+      if (until <= now) {
+        clearInterval(App.state._kickBanInterval);
+        App.state._kickBanInterval = null;
+        App.state.campKickBanUntil = null;
+        App.renderCamp();
+        return;
+      }
+      el.textContent = App._formatKickBanTimer(until);
+    }, 1000);
+  };
+
+  App.kickCampMember = async function (targetUserId, targetName) {
+    if (App.state._kickInProgress) return;
+    App.state._kickInProgress = true;
+    try {
+      var confirmed = await App.showConfirmAsync(
+        "Wyrzuć gracza",
+        "Czy na pewno chcesz wyrzucić " + targetName + " z obozu?",
+        '<div style="margin-top:10px;padding:8px 10px;background:rgba(192,80,80,0.08);border:1px solid rgba(192,80,80,0.25);border-radius:4px;font-size:0.83rem;color:var(--text2)">Gracz nie będzie mógł dołączyć do żadnego obozu przez <strong>72 godziny</strong>.</div>',
+      );
+      if (!confirmed) return;
+      var token = localStorage.getItem("mg_token");
+      var res = await fetch("/api/camps/kick", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ targetUserId: targetUserId }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.state.campData = data.camps;
+      App.showNotification(
+        targetName + " został wyrzucony z obozu.",
+        "success",
+      );
+      App.renderCamp();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    } finally {
+      App.state._kickInProgress = false;
+    }
+  };
+
   App.campVote = async function (candidateUserId) {
+    if (App.state._voteInProgress) return;
+    App.state._voteInProgress = true;
     var token = localStorage.getItem("mg_token");
     try {
       var res = await fetch("/api/camps/vote", {
@@ -15619,10 +17434,14 @@ const App = (function () {
       App.setCampTab("voting");
     } catch (e) {
       App.showNotification("Błąd połączenia.", "error");
+    } finally {
+      App.state._voteInProgress = false;
     }
   };
 
   App.campSetBonus = async function (bonusType) {
+    if (App.state._bonusInProgress) return;
+    App.state._bonusInProgress = true;
     var token = localStorage.getItem("mg_token");
     try {
       var res = await fetch("/api/camps/bonus", {
@@ -15643,6 +17462,8 @@ const App = (function () {
       App.setCampTab("bonus");
     } catch (e) {
       App.showNotification("Błąd połączenia.", "error");
+    } finally {
+      App.state._bonusInProgress = false;
     }
   };
 
@@ -15694,9 +17515,11 @@ const App = (function () {
 
   App._refreshMonstrumTab = function () {
     if (App.state.campTab !== "monstrum") return;
-    var container = document.getElementById("camp-tab-inner");
+    var container =
+      document.getElementById("camp-tab-inner") ||
+      document.getElementById("bandit-monstrum-inner");
     if (!container) return;
-    var myCampId = App.state.myCampId;
+    var myCampId = App.state.myCampId || (App.state.isBanita ? "bandit" : null);
     if (!myCampId) return;
     App._renderMonstrumInContainer(container, myCampId);
     App._startMonstrumTimer(myCampId);
@@ -15755,7 +17578,9 @@ const App = (function () {
         if (rem2 <= 0) {
           clearInterval(App.state._monstrumTimer);
           App.state._monstrumTimer = null;
-          var cont = document.getElementById("camp-tab-inner");
+          var cont =
+            document.getElementById("camp-tab-inner") ||
+            document.getElementById("bandit-monstrum-inner");
           if (cont) App._fetchAndRenderMonstrum(cont, myCampId);
           return;
         }
@@ -16198,10 +18023,6 @@ const App = (function () {
         loserCampName: lbr.loserCampName,
         attackerCount: lbr.attackerCount,
         defenderCount: lbr.defenderCount,
-        moraleA: lbr.moraleA,
-        moraleD: lbr.moraleD,
-        aCampMemberCount: lbr.aCampMemberCount,
-        dCampMemberCount: lbr.dCampMemberCount,
         endedAt: lbr.endedAt,
         isMyWin: lbr.isWinner,
       });
@@ -16376,23 +18197,6 @@ const App = (function () {
       ";height:6px;border-radius:3px;width:" +
       aPct +
       '%"></div></div>';
-    if (war.aCampMemberCount > 0) {
-      var _morA = Math.sqrt(
-        Math.min(1, war.attackerPlayers.length / war.aCampMemberCount),
-      );
-      var _morACol =
-        _morA >= 0.85 ? "#4ab04a" : _morA >= 0.55 ? "#e0b84b" : "#e05555";
-      html +=
-        '<div style="font-size:0.75rem;color:var(--text3);margin-bottom:8px">Morale: <strong style="color:' +
-        _morACol +
-        '">×' +
-        _morA.toFixed(2) +
-        '</strong> <span style="color:var(--text3)">(' +
-        war.attackerPlayers.length +
-        "/" +
-        war.aCampMemberCount +
-        " obozu)</span></div>";
-    }
     if (war.type !== "napad") {
       var dPct = Math.min(
         100,
@@ -16412,23 +18216,6 @@ const App = (function () {
         ";height:6px;border-radius:3px;width:" +
         dPct +
         '%"></div></div>';
-      if (war.dCampMemberCount > 0) {
-        var _morD = Math.sqrt(
-          Math.min(1, war.defenderPlayers.length / war.dCampMemberCount),
-        );
-        var _morDCol =
-          _morD >= 0.85 ? "#4ab04a" : _morD >= 0.55 ? "#e0b84b" : "#e05555";
-        html +=
-          '<div style="font-size:0.75rem;color:var(--text3);margin-bottom:8px">Morale: <strong style="color:' +
-          _morDCol +
-          '">×' +
-          _morD.toFixed(2) +
-          '</strong> <span style="color:var(--text3)">(' +
-          war.defenderPlayers.length +
-          "/" +
-          war.dCampMemberCount +
-          " obozu)</span></div>";
-      }
     }
     html += "</div>";
 
@@ -16565,11 +18352,6 @@ const App = (function () {
     var endedAtStr = opts.endedAt
       ? new Date(opts.endedAt).toLocaleString("pl-PL")
       : null;
-    var moraleA = opts.moraleA != null ? opts.moraleA : null;
-    var moraleD = opts.moraleD != null ? opts.moraleD : null;
-    var aCampMemberCount = opts.aCampMemberCount || null;
-    var dCampMemberCount = opts.dCampMemberCount || null;
-
     var borderColor =
       isMyWin === true
         ? "#4ab04a"
@@ -16680,21 +18462,6 @@ const App = (function () {
         '<div><div style="font-size:0.68rem;color:var(--text3)">Śr. baza</div><div style="color:#e0b84b;font-size:0.9rem" title="Średnia MOC_POSTACI = 2×atak+obrona">⚡' +
         aAvgBase +
         "</div></div>";
-    if (moraleA !== null) {
-      var _mACol =
-        moraleA >= 0.85 ? "#4ab04a" : moraleA >= 0.55 ? "#e0b84b" : "#e05555";
-      var _mAInfo = aCampMemberCount
-        ? " (" + aCount + "/" + aCampMemberCount + ")"
-        : "";
-      html +=
-        '<div><div style="font-size:0.68rem;color:var(--text3)">Morale</div><div style="color:' +
-        _mACol +
-        ';font-size:0.9rem" title="√(w walce / wszyscy w obozie)">×' +
-        moraleA.toFixed(2) +
-        '<span style="font-size:0.65rem;color:var(--text3)">' +
-        esc(_mAInfo) +
-        "</span></div></div>";
-    }
     html += "</div></div>";
 
     html += '<div style="flex:1;min-width:150px;padding:8px 14px">';
@@ -16718,21 +18485,6 @@ const App = (function () {
         '<div><div style="font-size:0.68rem;color:var(--text3)">Śr. baza</div><div style="color:#e0b84b;font-size:0.9rem" title="Średnia MOC_POSTACI = 2×atak+obrona">⚡' +
         dAvgBase +
         "</div></div>";
-    if (moraleD !== null) {
-      var _mDCol =
-        moraleD >= 0.85 ? "#4ab04a" : moraleD >= 0.55 ? "#e0b84b" : "#e05555";
-      var _mDInfo = dCampMemberCount
-        ? " (" + dCount + "/" + dCampMemberCount + ")"
-        : "";
-      html +=
-        '<div><div style="font-size:0.68rem;color:var(--text3)">Morale</div><div style="color:' +
-        _mDCol +
-        ';font-size:0.9rem" title="√(w walce / wszyscy w obozie)">×' +
-        moraleD.toFixed(2) +
-        '<span style="font-size:0.65rem;color:var(--text3)">' +
-        esc(_mDInfo) +
-        "</span></div></div>";
-    }
     html += "</div></div>";
 
     html += "</div>";
@@ -17094,10 +18846,6 @@ const App = (function () {
           loserCampName: h.loserCampName,
           attackerCount: h.attackerCount,
           defenderCount: h.defenderCount,
-          moraleA: h.moraleA,
-          moraleD: h.moraleD,
-          aCampMemberCount: h.aCampMemberCount,
-          dCampMemberCount: h.dCampMemberCount,
           endedAt: h.endedAt,
           isMyWin: isWin,
         });
@@ -17899,6 +19647,1958 @@ const App = (function () {
         msg.style.color = "var(--danger)";
         msg.textContent = "Błąd połączenia.";
       });
+  };
+
+  var FISHING_RARITY_COLORS = {
+    common: "#9a9a8e",
+    rare: "#4a9eff",
+    epic: "#a855f7",
+    legendary: "#f59e0b",
+    mythic: "#ef4444",
+  };
+  var FISHING_RARITY_LABELS = {
+    common: "Pospolita",
+    rare: "Rzadka",
+    epic: "Epicka",
+    legendary: "Legendarna",
+    mythic: "Mityczna",
+  };
+
+  App.onFishingCast = function (data) {
+    var char = App.state.character;
+    if (!char) return;
+    App.state._fishingNextCastAt = Date.now() + (data.nextCastIn || 60000);
+    if (data.caught) {
+      if (char.fishing) {
+        char.fishing.level = data.fishingLevel || char.fishing.level;
+        char.fishing.xp =
+          data.fishingXp !== undefined ? data.fishingXp : char.fishing.xp;
+        char.fishing.xpNeeded = data.fishingXpNeeded || char.fishing.xpNeeded;
+        char.fishing.totalCaught = data.totalCaught || char.fishing.totalCaught;
+        char.fishing.totalCasts =
+          data.totalCasts !== undefined
+            ? data.totalCasts
+            : (char.fishing.totalCasts || 0) + 1;
+        char.fishing.speciesDiscovered =
+          data.speciesDiscovered || char.fishing.speciesDiscovered;
+        char.fishing.collectionBonus =
+          data.collectionBonus !== undefined
+            ? data.collectionBonus
+            : char.fishing.collectionBonus;
+      }
+      var entry = {
+        fishName: data.fish ? data.fish.name : "?",
+        rarity: data.fish ? data.fish.rarity : "common",
+        rarityLabel: data.fish ? data.fish.rarityLabel : "",
+        weight: data.weight,
+        isNew: data.isNew,
+        time: Date.now(),
+      };
+      App.state._fishingRecentCatches = App.state._fishingRecentCatches || [];
+      App.state._fishingRecentCatches.unshift(entry);
+      if (App.state._fishingRecentCatches.length > 10)
+        App.state._fishingRecentCatches.length = 10;
+      if (data.isNew) {
+        App.showNotification(
+          "Nowy gatunek: " + esc(data.fish ? data.fish.name : "?") + "!",
+          "levelup",
+        );
+      }
+      if (data.levelUps > 0) {
+        App.showNotification(
+          "Poziom wędkarstwa: " + (data.fishingLevel || "") + "!",
+          "levelup",
+        );
+      }
+      if (data.inventory) {
+        char.inventory = data.inventory;
+        if (App.state.currentSection === "bag") App.renderBag();
+      }
+      App.updateCharacterUI(char);
+    } else {
+      if (char.fishing)
+        char.fishing.totalCasts = (char.fishing.totalCasts || 0) + 1;
+      if (data.junk) {
+        App.state._fishingRecentCatches = App.state._fishingRecentCatches || [];
+        if (data.isScroll) {
+          App.state._fishingRecentCatches.unshift({
+            fishName: data.junk.name,
+            rarity: "scroll",
+            rarityLabel: "Znalezisko",
+            weight: null,
+            isNew: false,
+            time: Date.now(),
+          });
+          App.showNotification(
+            "Wyłowiłeś Prastary Zwój! Znajdziesz go w zakładce Inne w plecaku.",
+            "levelup",
+          );
+        } else {
+          App.state._fishingRecentCatches.unshift({
+            fishName: data.junk.name,
+            rarity: "junk",
+            rarityLabel: "Śmieci",
+            weight: null,
+            isNew: false,
+            time: Date.now(),
+          });
+        }
+        if (App.state._fishingRecentCatches.length > 10)
+          App.state._fishingRecentCatches.length = 10;
+      }
+      if (data.inventory) {
+        char.inventory = data.inventory;
+        if (App.state.currentSection === "bag") App.renderBag();
+      }
+    }
+    App._updateActivityTimers();
+    if (App.state.currentSection === "fishing") App.renderFishingView();
+  };
+
+  App.renderFishingView = function () {
+    var container = document.getElementById("fishing-container");
+    if (!container) return;
+    var char = App.state.character;
+    var activity = char ? char.activity || {} : {};
+    var isFishing = activity.type === "fishing";
+    var f = (char && char.fishing) || {};
+    var fishingLevel = f.level || 1;
+    var fishingXp = f.xp || 0;
+    var fishingXpNeeded = f.xpNeeded || 150;
+    var xpPct = Math.min(100, Math.round((fishingXp / fishingXpNeeded) * 100));
+    var totalCaught = f.totalCaught || 0;
+    var totalCasts = f.totalCasts || 0;
+    var speciesDiscovered = f.speciesDiscovered || 0;
+    var collectionBonus = f.collectionBonus || 0;
+    var rodBonus = f.rodBonus || 0;
+    var equippedRodId = f.equippedRodId || "zlomiona_wedka";
+    var baitActive = App.state._fishingBaitExpiresAt > Date.now();
+    var baitBonus = baitActive ? 10 : 0;
+    var _wxEff = App._weatherCurrentEffect || null;
+    var weatherFishBonus =
+      _wxEff && _wxEff.type === "fish_catch_pct" ? _wxEff.value : 0;
+    var catchProbPct = Math.round(
+      Math.min(
+        95,
+        10 + rodBonus + collectionBonus + baitBonus + weatherFishBonus,
+      ),
+    );
+    var tab = App.state._fishingTab || "main";
+
+    var levelHeader =
+      '<div class="foraging-level-header">' +
+      '<div class="foraging-level-badge">🎣 Poz. ' +
+      fishingLevel +
+      "</div>" +
+      '<div class="foraging-level-info">' +
+      '<span class="foraging-level-name">' +
+      (App.FISHING_LEVEL_NAMES[
+        Math.min(fishingLevel, App.FISHING_LEVEL_NAMES.length - 1)
+      ] || "Wędkarz") +
+      "</span>" +
+      '<div class="foraging-xp-bar-wrap">' +
+      '<div class="foraging-xp-bar"><div class="foraging-xp-fill" style="width:' +
+      xpPct +
+      '%"></div></div>' +
+      '<span class="foraging-xp-text">' +
+      fishingXp +
+      " / " +
+      fishingXpNeeded +
+      " XP</span>" +
+      "</div>" +
+      "</div>" +
+      "</div>";
+
+    var tabs =
+      '<div class="fishing-tabs" style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">' +
+      '<button class="btn btn-sm ' +
+      (tab === "main" ? "btn-primary" : "btn-secondary") +
+      '" onclick="App._fishingTab(\'main\')">Wędkowanie</button>' +
+      '<button class="btn btn-sm ' +
+      (tab === "rods" ? "btn-primary" : "btn-secondary") +
+      '" onclick="App._fishingTab(\'rods\')">Wędki</button>' +
+      '<button class="btn btn-sm ' +
+      (tab === "journal" ? "btn-primary" : "btn-secondary") +
+      '" onclick="App._fishingTab(\'journal\')">Dziennik (' +
+      speciesDiscovered +
+      ")</button>" +
+      '<button class="btn btn-sm ' +
+      (tab === "ranking" ? "btn-primary" : "btn-secondary") +
+      '" onclick="App._fishingTab(\'ranking\')">Ranking</button>' +
+      '<button class="btn btn-sm ' +
+      (tab === "lowisko" ? "btn-primary" : "btn-secondary") +
+      '" onclick="App._fishingTab(\'lowisko\')">Łowisko</button>' +
+      "</div>";
+
+    var content = "";
+    if (tab === "main") {
+      if (isFishing) {
+        var nextCastAt = App.state._fishingNextCastAt || 0;
+        var castRemMs = Math.max(0, nextCastAt - Date.now());
+        var castPct = Math.min(100, Math.round((1 - castRemMs / 60000) * 100));
+        var recentHtml =
+          (App.state._fishingRecentCatches || []).length === 0
+            ? '<span style="color:var(--text3);font-size:0.85rem">Brak połowów w tej sesji</span>'
+            : (App.state._fishingRecentCatches || [])
+                .map(function (c) {
+                  var col = FISHING_RARITY_COLORS[c.rarity] || "#9a9a8e";
+                  if (c.rarity === "junk") col = "#666";
+                  if (c.rarity === "scroll") col = "#f59e0b";
+                  return (
+                    '<div style="display:flex;gap:8px;align-items:center;font-size:0.85rem;padding:3px 0">' +
+                    '<span style="color:' +
+                    col +
+                    ';font-weight:600">' +
+                    esc(c.rarityLabel || "Śmieci") +
+                    "</span>" +
+                    "<span>" +
+                    esc(c.fishName) +
+                    (c.weight ? " (" + c.weight + " kg)" : "") +
+                    "</span>" +
+                    (c.isNew
+                      ? ' <span style="color:#4ab04a;font-size:0.8rem">★ Nowy!</span>'
+                      : "") +
+                    "</div>"
+                  );
+                })
+                .join("");
+        content =
+          '<div class="foraging-active-box">' +
+          '<div class="foraging-active-header"><div class="foraging-icon">🎣</div><div>' +
+          '<div class="foraging-title">Wędkujesz nad wodą</div>' +
+          '<div class="foraging-subtitle">Następny rzut za: <strong class="fishing-cast-countdown">' +
+          App.formatDuration(castRemMs) +
+          "</strong></div>" +
+          "</div></div>" +
+          '<div class="foraging-cycle-bar"><div class="foraging-cycle-fill fishing-cast-fill" style="width:' +
+          castPct +
+          '%"></div></div>' +
+          '<div class="foraging-stats">' +
+          "<span>Łączna szansa: <strong>" +
+          catchProbPct +
+          "%</strong></span>" +
+          "<span>Bazowa szansa: <strong>10%</strong></span>" +
+          "<span>Rzuty: <strong>" +
+          totalCasts +
+          "</strong></span>" +
+          "<span>Złowione: <strong>" +
+          totalCaught +
+          "</strong></span>" +
+          "<span>Gatunki: <strong>" +
+          speciesDiscovered +
+          "/50</strong></span>" +
+          "<span>Bonus wędki: <strong>+" +
+          rodBonus +
+          "%</strong></span>" +
+          "<span>Bonus kolekcji: <strong>+" +
+          collectionBonus +
+          "%</strong></span>" +
+          (baitActive
+            ? '<span style="color:#4ab04a">Zanęta: <strong>+' +
+              baitBonus +
+              "%</strong></span>"
+            : "") +
+          (weatherFishBonus > 0
+            ? '<span style="color:#4ab04a">Pogoda: <strong>+' +
+              weatherFishBonus +
+              "%</strong></span>"
+            : "") +
+          "</div>" +
+          '<div style="margin:12px 0 4px"><strong>Ostatnie połowy:</strong></div>' +
+          "<div>" +
+          recentHtml +
+          "</div>" +
+          '<button class="btn btn-danger btn-sm" style="margin-top:16px" onclick="App.stopFishing()">Zakończ wędkowanie</button>' +
+          "</div>";
+      } else {
+        content =
+          '<div class="foraging-area-card">' +
+          '<div class="foraging-area-top">' +
+          '<div class="foraging-area-name">🎣 Rzeki i Jeziora Khorinis</div>' +
+          '<div class="foraging-area-meta">' +
+          '<span class="foraging-area-cycle">Rzut co 60s</span>' +
+          "</div>" +
+          "</div>" +
+          '<div class="foraging-area-desc">Spokojne wody Khorinis kryją w sobie wiele tajemnic. Wędkarz wyrzuca przynętę co 60 sekund, a złowione ryby i śmieci trafiają do plecaka.</div>' +
+          '<div class="foraging-stats" style="margin:12px 0">' +
+          "<span>Łączna szansa: <strong>" +
+          catchProbPct +
+          "%</strong></span>" +
+          "<span>Bazowa szansa: <strong>10%</strong></span>" +
+          "<span>Bonus wędki: <strong>+" +
+          rodBonus +
+          "%</strong></span>" +
+          "<span>Bonus kolekcji: <strong>+" +
+          collectionBonus +
+          "%</strong></span>" +
+          (baitActive
+            ? '<span style="color:#4ab04a">Zanęta: <strong>+' +
+              baitBonus +
+              "%</strong></span>"
+            : "") +
+          (weatherFishBonus > 0
+            ? '<span style="color:#4ab04a">Pogoda: <strong>+' +
+              weatherFishBonus +
+              "%</strong></span>"
+            : "") +
+          "</div>" +
+          '<button class="btn btn-primary btn-sm" style="width:auto;margin-top:0" onclick="App.startFishing()">Zacznij wędkować</button>' +
+          "</div>";
+      }
+    } else if (tab === "rods") {
+      content =
+        '<div id="fishing-rods-inner"><div style="color:var(--text3)">Ładowanie...</div></div>';
+      App._loadFishingRods();
+    } else if (tab === "journal") {
+      content =
+        '<div id="fishing-journal-inner"><div style="color:var(--text3)">Ładowanie...</div></div>';
+      App._loadFishingJournal();
+    } else if (tab === "ranking") {
+      content =
+        '<div id="fishing-ranking-inner"><div style="color:var(--text3)">Ładowanie...</div></div>';
+      App._loadFishingRanking();
+    } else if (tab === "lowisko") {
+      if (App.state._fishingAnglersTimer) {
+        clearInterval(App.state._fishingAnglersTimer);
+        App.state._fishingAnglersTimer = null;
+      }
+      content =
+        '<div id="fishing-lowisko-inner"><div style="color:var(--text3)">Ładowanie...</div></div>';
+      App._loadFishingAnglers();
+      App.state._fishingAnglersTimer = setInterval(function () {
+        if (
+          App.state._fishingTab === "lowisko" &&
+          App.state.currentSection === "fishing"
+        )
+          App._loadFishingAnglers();
+        else {
+          clearInterval(App.state._fishingAnglersTimer);
+          App.state._fishingAnglersTimer = null;
+        }
+      }, 20000);
+    }
+
+    container.innerHTML = levelHeader + tabs + content;
+  };
+
+  App._fishingTab = function (tab) {
+    if (tab !== "lowisko" && App.state._fishingAnglersTimer) {
+      clearInterval(App.state._fishingAnglersTimer);
+      App.state._fishingAnglersTimer = null;
+    }
+    App.state._fishingTab = tab;
+    App.renderFishingView();
+  };
+
+  App._loadFishingRods = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/fishing/rods", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      var data = await res.json();
+      var inner = document.getElementById("fishing-rods-inner");
+      if (!inner) return;
+      if (!res.ok) {
+        inner.innerHTML =
+          '<div style="color:var(--danger)">' +
+          esc(data.error || "Błąd") +
+          "</div>";
+        return;
+      }
+      var rods = data.rods || [];
+      var char = App.state.character;
+      var f = (char && char.fishing) || {};
+      var equippedId = f.equippedRodId || "zlomiona_wedka";
+      inner.innerHTML =
+        '<div class="foraging-area-grid">' +
+        rods
+          .map(function (r) {
+            var isEquipped = r.id === equippedId;
+            var isOwned = r.owned;
+            return (
+              '<div class="foraging-area-card" style="' +
+              (isEquipped ? "border-color:var(--gold)" : "") +
+              '">' +
+              '<div class="foraging-area-top">' +
+              '<div class="foraging-area-name">' +
+              esc(r.name) +
+              (isEquipped ? ' <span style="color:var(--gold)">✓</span>' : "") +
+              "</div>" +
+              '<div class="foraging-area-meta">' +
+              '<span class="foraging-area-xp">+' +
+              r.bonusPct +
+              "% szansy</span>" +
+              '<span style="color:var(--text3);font-size:0.8rem">Poz. min: ' +
+              r.minLevel +
+              "</span>" +
+              "</div>" +
+              "</div>" +
+              '<div class="foraging-area-desc">' +
+              esc(r.desc) +
+              "</div>" +
+              '<div style="margin-top:8px">' +
+              (isOwned && !isEquipped
+                ? '<button class="btn btn-primary btn-sm" style="width:auto;margin-top:0" onclick="App._fishingEquipRod(\'' +
+                  r.id +
+                  "')\">Załóż</button>"
+                : "") +
+              (isOwned && isEquipped
+                ? '<span style="color:var(--gold);font-weight:600">Założona</span>'
+                : "") +
+              (!isOwned
+                ? '<button class="btn btn-secondary btn-sm" onclick="App._fishingBuyRod(\'' +
+                  r.id +
+                  "')\">" +
+                  (r.canBuy
+                    ? "Kup za " + r.price + " złota"
+                    : "Kup za " + r.price + " z (Poz. " + r.minLevel + ")") +
+                  "</button>"
+                : "") +
+              "</div>" +
+              "</div>"
+            );
+          })
+          .join("") +
+        "</div>";
+    } catch (e) {
+      var inner2 = document.getElementById("fishing-rods-inner");
+      if (inner2)
+        inner2.innerHTML =
+          '<div style="color:var(--danger)">Błąd połączenia</div>';
+    }
+  };
+
+  App._fishingBuyRod = async function (rodId) {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/fishing/buy-rod", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ rodId: rodId }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      if (App.state.character) {
+        App.state.character.gold = data.gold;
+        if (data.fishing)
+          App.state.character.fishing = Object.assign(
+            App.state.character.fishing || {},
+            data.fishing,
+          );
+        App.updateCharacterUI(App.state.character);
+      }
+      App.showNotification("Kupiono wędkę!", "success");
+      App._loadFishingRods();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App._fishingEquipRod = async function (rodId) {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/fishing/equip-rod", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ rodId: rodId }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      if (App.state.character && data.fishing)
+        App.state.character.fishing = Object.assign(
+          App.state.character.fishing || {},
+          data.fishing,
+        );
+      App.showNotification("Wędka założona!", "success");
+      App.renderFishingView();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App._loadFishingJournal = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/fishing/journal", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      var data = await res.json();
+      var inner = document.getElementById("fishing-journal-inner");
+      if (!inner) return;
+      if (!res.ok) {
+        inner.innerHTML =
+          '<div style="color:var(--danger)">' +
+          esc(data.error || "Błąd") +
+          "</div>";
+        return;
+      }
+      var entries = data.entries || [];
+      var discovered = data.speciesCount || 0;
+      var total = data.totalFish || 50;
+      var collBonus = Math.floor(discovered / 5) * 2;
+      var headerHtml =
+        '<div style="margin-bottom:16px">' +
+        "<strong>Odkryto: " +
+        discovered +
+        "/" +
+        total +
+        " gatunków</strong>" +
+        (collBonus > 0
+          ? ' <span style="color:var(--gold)">→ Bonus kolekcji: +' +
+            collBonus +
+            "%</span>"
+          : "") +
+        '<div style="font-size:0.82rem;color:var(--text3);margin-top:4px">Co 5 odkrytych gatunków: +2% szansy połowu</div>' +
+        "</div>";
+      var rarityOrder = ["common", "rare", "epic", "legendary", "mythic"];
+      var rarityLabels = {
+        common: "Pospolite",
+        rare: "Rzadkie",
+        epic: "Epickie",
+        legendary: "Legendarne",
+        mythic: "Mityczne",
+      };
+      var sectionsHtml = rarityOrder
+        .map(function (rarity) {
+          var group = entries.filter(function (e) {
+            return e.rarity === rarity;
+          });
+          var col = FISHING_RARITY_COLORS[rarity] || "#9a9a8e";
+          var rowsHtml = group
+            .map(function (e) {
+              if (!e.discovered) {
+                return '<tr><td colspan="4" style="color:var(--text3);font-style:italic;padding:6px 8px">??? Nieznany gatunek</td></tr>';
+              }
+              var d = new Date(e.firstCaughtAt);
+              var dateStr = d.toLocaleDateString("pl-PL");
+              return (
+                "<tr>" +
+                '<td style="padding:6px 8px;font-weight:600;color:' +
+                col +
+                '">' +
+                esc(e.name) +
+                "</td>" +
+                '<td style="padding:6px 8px;color:var(--text3);font-size:0.82rem">' +
+                esc(e.desc) +
+                "</td>" +
+                '<td style="padding:6px 8px;text-align:center">' +
+                e.count +
+                'x<br><span style="color:var(--text3);font-size:0.8rem">' +
+                e.biggestWeight +
+                " kg</span></td>" +
+                '<td style="padding:6px 8px;color:var(--text3);font-size:0.8rem">' +
+                dateStr +
+                "</td>" +
+                "</tr>"
+              );
+            })
+            .join("");
+          return (
+            '<div style="margin-bottom:20px">' +
+            '<div style="font-weight:700;color:' +
+            col +
+            ";font-size:1rem;margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid " +
+            col +
+            '33">' +
+            rarityLabels[rarity] +
+            "</div>" +
+            '<table style="width:100%;border-collapse:collapse;font-size:0.9rem">' +
+            "<thead><tr>" +
+            '<th style="text-align:left;padding:4px 8px;color:var(--text3);font-weight:500">Nazwa</th>' +
+            '<th style="text-align:left;padding:4px 8px;color:var(--text3);font-weight:500">Opis</th>' +
+            '<th style="text-align:center;padding:4px 8px;color:var(--text3);font-weight:500">Połowy</th>' +
+            '<th style="text-align:left;padding:4px 8px;color:var(--text3);font-weight:500">Pierwsze</th>' +
+            "</tr></thead>" +
+            "<tbody>" +
+            rowsHtml +
+            "</tbody>" +
+            "</table>" +
+            "</div>"
+          );
+        })
+        .join("");
+      inner.innerHTML = headerHtml + sectionsHtml;
+    } catch (e) {
+      var inner2 = document.getElementById("fishing-journal-inner");
+      if (inner2)
+        inner2.innerHTML =
+          '<div style="color:var(--danger)">Błąd połączenia</div>';
+    }
+  };
+
+  App._loadFishingRanking = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/fishing/ranking", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      var data = await res.json();
+      var inner = document.getElementById("fishing-ranking-inner");
+      if (!inner) return;
+      if (!res.ok) {
+        inner.innerHTML =
+          '<div style="color:var(--danger)">' +
+          esc(data.error || "Błąd") +
+          "</div>";
+        return;
+      }
+      var ranking = data.ranking || [];
+      if (!ranking.length) {
+        inner.innerHTML =
+          '<div style="color:var(--text3)">Brak danych rankingowych.</div>';
+        return;
+      }
+      var char = App.state.character;
+      var myName = char ? char.name : "";
+      var RARITY_COLS = {
+        common: "#9a9a8e",
+        rare: "#4a9eff",
+        epic: "#a855f7",
+        legendary: "#f59e0b",
+        mythic: "#ef4444",
+      };
+      var rows = ranking
+        .map(function (r, i) {
+          var isMine = r.name === myName;
+          var biggestName =
+            r.biggestCatch &&
+            App._FISHING_ITEMS &&
+            App._FISHING_ITEMS[r.biggestCatch]
+              ? App._FISHING_ITEMS[r.biggestCatch].name
+              : r.biggestCatch || "—";
+          var biggestCell = r.biggestCatch
+            ? esc(biggestName) +
+              '<br><span style="color:var(--text3);font-size:0.8rem">' +
+              r.biggestCatchWeight +
+              " kg</span>"
+            : "—";
+          var rarestCell = r.rarestFish
+            ? '<span style="color:' +
+              (RARITY_COLS[r.rarestFish.rarity] || "#fff") +
+              '">' +
+              esc(r.rarestFish.name) +
+              "</span>"
+            : "—";
+          return (
+            '<tr style="' +
+            (isMine ? "background:rgba(255,215,0,0.08)" : "") +
+            '">' +
+            '<td style="padding:8px;text-align:center;font-weight:700;color:var(--text3)">' +
+            (i + 1) +
+            "</td>" +
+            '<td style="padding:8px;font-weight:600' +
+            (isMine ? ";color:var(--gold)" : "") +
+            '">' +
+            esc(r.name) +
+            "</td>" +
+            '<td style="padding:8px;text-align:center">' +
+            r.level +
+            "</td>" +
+            '<td style="padding:8px;text-align:center">' +
+            r.totalCaught +
+            "</td>" +
+            '<td style="padding:8px;text-align:center">' +
+            r.speciesDiscovered +
+            "/50</td>" +
+            '<td style="padding:8px;text-align:center">' +
+            rarestCell +
+            "</td>" +
+            '<td style="padding:8px;text-align:center">' +
+            biggestCell +
+            "</td>" +
+            "</tr>"
+          );
+        })
+        .join("");
+      inner.innerHTML =
+        '<table style="width:100%;border-collapse:collapse;font-size:0.9rem">' +
+        '<thead><tr style="border-bottom:1px solid var(--border)">' +
+        '<th style="padding:8px;text-align:center;color:var(--text3)">#</th>' +
+        '<th style="padding:8px;text-align:left;color:var(--text3)">Postać</th>' +
+        '<th style="padding:8px;text-align:center;color:var(--text3)">Poziom</th>' +
+        '<th style="padding:8px;text-align:center;color:var(--text3)">Złowione</th>' +
+        '<th style="padding:8px;text-align:center;color:var(--text3)">Gatunki</th>' +
+        '<th style="padding:8px;text-align:center;color:var(--text3)">Najrzadsza</th>' +
+        '<th style="padding:8px;text-align:center;color:var(--text3)">Najcięższa</th>' +
+        "</tr></thead>" +
+        "<tbody>" +
+        rows +
+        "</tbody>" +
+        "</table>";
+    } catch (e) {
+      var inner2 = document.getElementById("fishing-ranking-inner");
+      if (inner2)
+        inner2.innerHTML =
+          '<div style="color:var(--danger)">Błąd połączenia</div>';
+    }
+  };
+
+  App._loadFishingAnglers = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/fishing/anglers", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      var data = await res.json();
+      var inner = document.getElementById("fishing-lowisko-inner");
+      if (!inner) return;
+      if (!res.ok) {
+        inner.innerHTML =
+          '<div style="color:var(--danger)">' +
+          esc(data.error || "Błąd") +
+          "</div>";
+        return;
+      }
+      var anglers = data.anglers || [];
+      App.state._fishingBaitExpiresAt = data.baitExpiresAt || 0;
+      var baitActive = data.baitExpiresAt > Date.now();
+      var baitRemMs = baitActive
+        ? Math.max(0, data.baitExpiresAt - Date.now())
+        : 0;
+      var baitRemMin = Math.floor(baitRemMs / 60000);
+      var baitRemSec = Math.floor((baitRemMs % 60000) / 1000);
+      var baitTimeStr = baitActive
+        ? baitRemMin + "min " + baitRemSec + "s"
+        : "";
+
+      var positions = [
+        "top:0;left:50%;transform:translateX(-50%)",
+        "top:12%;right:2px",
+        "top:50%;right:2px;transform:translateY(-50%)",
+        "bottom:12%;right:2px",
+        "bottom:0;left:50%;transform:translateX(-50%)",
+        "bottom:12%;left:2px",
+        "top:50%;left:2px;transform:translateY(-50%)",
+        "top:12%;left:2px",
+      ];
+
+      var anglersHtml = anglers
+        .slice(0, 8)
+        .map(function (a, i) {
+          return (
+            '<div style="position:absolute;' +
+            positions[i] +
+            ';font-size:0.8rem;color:var(--text2);white-space:nowrap;background:rgba(0,0,0,0.45);padding:2px 7px;border-radius:8px">🎣 ' +
+            esc(a.name) +
+            "</div>"
+          );
+        })
+        .join("");
+
+      var emptyHtml =
+        anglers.length === 0
+          ? '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) translateY(70px);font-size:0.8rem;color:var(--text3)">Brak wędkarzy</div>'
+          : "";
+
+      var lakeHtml =
+        '<div style="position:relative;width:340px;height:210px;margin:0 auto">' +
+        '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:210px;height:110px;border-radius:50%;background:linear-gradient(160deg,#0e2d54,#1a5280,#2471a3);box-shadow:0 0 28px #1a528066;display:flex;align-items:center;justify-content:center">' +
+        '<span style="color:#a8d4f5;font-size:0.72rem;opacity:0.7;letter-spacing:1px">~ Jezioro Khorinis ~</span>' +
+        "</div>" +
+        anglersHtml +
+        emptyHtml +
+        "</div>";
+
+      var baitHtml =
+        '<div style="margin-top:20px;padding:14px 16px;background:var(--card-bg);border:1px solid var(--border);border-radius:10px">' +
+        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+        '<span style="font-size:1.1rem">🪱</span>' +
+        '<div style="flex:1">' +
+        '<div style="font-weight:600;font-size:0.95rem">' +
+        (baitActive
+          ? '<span style="color:#4ab04a">Zanęta aktywna</span>'
+          : '<span style="color:var(--text3)">Zanęta nieaktywna</span>') +
+        "</div>" +
+        (baitActive
+          ? '<div style="font-size:0.82rem;color:var(--text3)">Pozostało: ' +
+            baitTimeStr +
+            ' &nbsp;·&nbsp; <span style="color:#4ab04a">+10% szansy połowu</span></div>'
+          : '<div style="font-size:0.82rem;color:var(--text3)">Zanęć łowisko aby wszyscy wędkarze zyskali +10% szansy połowu na 1 godzinę</div>') +
+        "</div>" +
+        '<button class="btn btn-secondary btn-sm" style="white-space:nowrap" onclick="App._fishingBuyBait()">Zanęć na godzinę<br><span style="font-size:0.75rem;opacity:0.8">10 000 złota</span></button>' +
+        "</div>" +
+        "</div>";
+
+      var countHtml =
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">' +
+        '<div style="font-weight:700;font-size:1rem">Łowisko Khorinis</div>' +
+        '<div style="font-size:0.85rem;color:var(--text3)">Wędkarze nad wodą: <strong>' +
+        anglers.length +
+        "</strong></div>" +
+        "</div>";
+
+      inner.innerHTML = countHtml + lakeHtml + baitHtml;
+    } catch (e) {
+      var inner2 = document.getElementById("fishing-lowisko-inner");
+      if (inner2)
+        inner2.innerHTML =
+          '<div style="color:var(--danger)">Błąd połączenia</div>';
+    }
+  };
+
+  App._fishingBuyBait = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/fishing/bait", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      if (App.state.character) {
+        App.state.character.gold = data.gold;
+        App.updateCharacterUI(App.state.character);
+      }
+      App.state._fishingBaitExpiresAt = data.baitExpiresAt || 0;
+      App.showNotification(
+        "Łowisko zanęcone! +10% szansy połowu przez 1 godzinę.",
+        "success",
+      );
+      App.renderFishingView();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App._fetchFishingBaitState = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/fishing/state", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!res.ok) return;
+      var data = await res.json();
+      if (data.baitExpiresAt !== undefined) {
+        App.state._fishingBaitExpiresAt = data.baitExpiresAt;
+        if (
+          App.state.currentSection === "fishing" &&
+          App.state._fishingTab !== "lowisko"
+        )
+          App.renderFishingView();
+      }
+    } catch (e) {}
+  };
+
+  App.startFishing = function () {
+    var char = App.state.character;
+    if (!char) return;
+    var _arenaActive = char.arenaState && char.arenaState.active;
+    if (_arenaActive) {
+      App.showNotification(
+        "Jesteś na arenie. Zaczekaj na jej zakończenie.",
+        "error",
+      );
+      return;
+    }
+    if (App.state.inMine) {
+      App.showConfirm(
+        "Opuścić kopalnię?",
+        "Rozpoczęcie wędkowania wymaga wyjścia z kopalni. Kontynuować?",
+        function () {
+          App.mineGame.leave();
+          App.doStartFishing(false, true);
+        },
+      );
+      return;
+    }
+    if (char.activity && char.activity.type) {
+      var labels = {
+        hunting: "polowanie",
+        guard: "wartę",
+        brewing: "warzenie mikstury",
+        mining: "wydobycie w kopalni",
+        foraging: "zbieractwo",
+        cooking: "gotowanie",
+      };
+      var actLabel = labels[char.activity.type];
+      if (actLabel) {
+        var extra =
+          char.activity.type === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : char.activity.type === "cooking"
+              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+              : "";
+        App.showConfirm(
+          "Przerwać aktywność?",
+          "Rozpoczęcie wędkowania przerwie aktualną " +
+            actLabel +
+            "." +
+            extra +
+            " Kontynuować?",
+          function () {
+            App.doStartFishing(false, true);
+          },
+        );
+        return;
+      }
+    }
+    App.doStartFishing(false, false);
+  };
+
+  App.doStartFishing = async function (fromForce, force) {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/fishing/start", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ force: !!force }),
+      });
+      var data = await res.json();
+      if (res.status === 409 && data.code === "activity_active") {
+        var _aL = {
+          hunting: "polowanie",
+          guard: "wartę",
+          foraging: "zbieractwo",
+          brewing: "warzenie mikstury",
+          mining: "wydobycie w kopalni",
+          fishing: "wędkowanie",
+          cooking: "gotowanie",
+        };
+        var _ex =
+          data.currentActivity === "brewing"
+            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
+            : data.currentActivity === "cooking"
+              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
+              : "";
+        var _ok = await App.showConfirmAsync(
+          "Twoja postać jest zajęta",
+          "Aktualnie trwa " +
+            (_aL[data.currentActivity] || "inna aktywność") +
+            ". Przerwać i rozpocząć wędkowanie?" +
+            _ex,
+        );
+        if (_ok) App.doStartFishing(false, true);
+        return;
+      }
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.state._fishingRecentCatches = [];
+      if (data.fishing && App.state.character)
+        App.state.character.fishing = Object.assign(
+          App.state.character.fishing || {},
+          data.fishing,
+        );
+      if (data.activity && App.state.character) {
+        App.state.character.activity = data.activity;
+        App.state._fishingNextCastAt = Date.now() + 60000;
+      }
+      App.updateCharacterUI(App.state.character);
+      App.renderActivityDisplay();
+      App.renderFishingView();
+      App.showNotification("Zarzuciłeś wędkę!", "success");
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.stopFishing = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/fishing/stop", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      if (data.fishing && App.state.character)
+        App.state.character.fishing = Object.assign(
+          App.state.character.fishing || {},
+          data.fishing,
+        );
+      if (App.state.character) App.state.character.activity = { type: null };
+      App.state._fishingNextCastAt = null;
+      App.updateCharacterUI(App.state.character);
+      App.renderActivityDisplay();
+      App.renderFishingView();
+      var f = (App.state.character && App.state.character.fishing) || {};
+      App.showNotification(
+        "Zakończono wędkowanie. Złowiono: " + (f.totalCaught || 0) + " ryb.",
+        "default",
+      );
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App._COOKING_RECIPES = (function () {
+    var r = {};
+    var list = [
+      {
+        id: "zupa_plotkowa",
+        name: "Zupa Płotkowa",
+        desc: "Prosta zupa z płotki gotowana z mchem leśnym.",
+        ingredients: [
+          { itemId: "pospolita_plotka", qty: 2 },
+          { itemId: "mech_lesny", qty: 1 },
+        ],
+        cookTimeMs: 300000,
+        xpOnCook: 5,
+        effect: { char_xp: 40 },
+        minLevel: 1,
+      },
+      {
+        id: "karp_duszony",
+        name: "Karp Duszony",
+        desc: "Wolno duszony karp z korzeniami leczniczymi.",
+        ingredients: [
+          { itemId: "pospolity_karp", qty: 1 },
+          { itemId: "korzenie_lecznicze", qty: 1 },
+        ],
+        cookTimeMs: 360000,
+        xpOnCook: 7,
+        effect: { char_xp: 60 },
+        minLevel: 1,
+      },
+      {
+        id: "okon_ziolowy",
+        name: "Okoń Ziołowy",
+        desc: "Okoń z bagiennych wód z mchem leśnym.",
+        ingredients: [
+          { itemId: "bagienny_okon", qty: 2 },
+          { itemId: "mech_lesny", qty: 1 },
+        ],
+        cookTimeMs: 300000,
+        xpOnCook: 6,
+        effect: { char_xp: 45 },
+        minLevel: 1,
+      },
+      {
+        id: "ukleja_pikantna",
+        name: "Ukleja Pikantna",
+        desc: "Ukleja marynowana w jadowitej jagodzie.",
+        ingredients: [
+          { itemId: "rzeczna_ukleja", qty: 3 },
+          { itemId: "jadowita_jagoda", qty: 1 },
+        ],
+        cookTimeMs: 420000,
+        xpOnCook: 8,
+        effect: { fishing_xp: 100 },
+        minLevel: 2,
+      },
+      {
+        id: "leszcz_z_korzeniami",
+        name: "Leszcz z Korzeniami",
+        desc: "Leszcz z gorzkimi korzeniami.",
+        ingredients: [
+          { itemId: "maly_leszcz", qty: 2 },
+          { itemId: "korzenie_gorcze", qty: 1 },
+        ],
+        cookTimeMs: 480000,
+        xpOnCook: 9,
+        effect: { foraging_xp: 50 },
+        minLevel: 2,
+      },
+      {
+        id: "karas_lawenda",
+        name: "Karaś w Lawendzie",
+        desc: "Górski karaś aromatyzowany lawendą.",
+        ingredients: [
+          { itemId: "gorski_karas", qty: 1 },
+          { itemId: "gorska_lawenda", qty: 1 },
+        ],
+        cookTimeMs: 480000,
+        xpOnCook: 10,
+        effect: { char_xp: 70 },
+        minLevel: 3,
+      },
+      {
+        id: "zupa_mglistej",
+        name: "Zupa z Mglistej Rosy",
+        desc: "Zupa z płotki z magiczną mglistą rosą.",
+        ingredients: [
+          { itemId: "khorinis_plotka", qty: 2 },
+          { itemId: "mglista_ros", qty: 1 },
+        ],
+        cookTimeMs: 540000,
+        xpOnCook: 11,
+        effect: { fishing_xp: 120 },
+        minLevel: 3,
+      },
+      {
+        id: "wegorzyca_torfowa",
+        name: "Węgorzyca Torfowa",
+        desc: "Wędzona węgorzyca z torfowca bagiennego.",
+        ingredients: [
+          { itemId: "maly_wegorzyca", qty: 1 },
+          { itemId: "torfowiec", qty: 1 },
+        ],
+        cookTimeMs: 480000,
+        xpOnCook: 10,
+        effect: { char_xp: 80 },
+        minLevel: 3,
+      },
+      {
+        id: "piskorz_z_mechem",
+        name: "Piskorz z Mchem",
+        desc: "Pieczony piskorz z mchem leśnym.",
+        ingredients: [
+          { itemId: "wasaty_piskorz", qty: 2 },
+          { itemId: "mech_lesny", qty: 2 },
+        ],
+        cookTimeMs: 600000,
+        xpOnCook: 12,
+        effect: { char_xp: 50, mining_xp: 30 },
+        minLevel: 4,
+      },
+      {
+        id: "makrela_kwiatowa",
+        name: "Makrela Kwiatowa",
+        desc: "Tłusta makrela z bagiennymi kwiatami.",
+        ingredients: [
+          { itemId: "tlusta_makrela", qty: 1 },
+          { itemId: "bagienne_kwiaty", qty: 1 },
+        ],
+        cookTimeMs: 420000,
+        xpOnCook: 9,
+        effect: { char_xp: 65 },
+        minLevel: 3,
+      },
+      {
+        id: "sandacz_pieczony",
+        name: "Sandacz Pieczony",
+        desc: "Soczysty sandacz pieczony na lawendzie.",
+        ingredients: [
+          { itemId: "rzeczny_sandacz", qty: 1 },
+          { itemId: "gorska_lawenda", qty: 1 },
+        ],
+        cookTimeMs: 720000,
+        xpOnCook: 18,
+        effect: { char_xp: 150 },
+        minLevel: 5,
+      },
+      {
+        id: "pstrag_ziolowy",
+        name: "Pstrąg Ziołowy",
+        desc: "Górski pstrąg z korzeniami leczniczymi.",
+        ingredients: [
+          { itemId: "gorski_pstrag", qty: 1 },
+          { itemId: "korzenie_lecznicze", qty: 2 },
+        ],
+        cookTimeMs: 720000,
+        xpOnCook: 20,
+        effect: { fishing_xp: 200 },
+        minLevel: 5,
+      },
+      {
+        id: "lipien_mglisty",
+        name: "Lipień Mglisty",
+        desc: "Lipień gotowany z mglistą rosą.",
+        ingredients: [
+          { itemId: "srebrzysty_lipien", qty: 1 },
+          { itemId: "mglista_ros", qty: 1 },
+        ],
+        cookTimeMs: 840000,
+        xpOnCook: 22,
+        effect: { foraging_xp: 120 },
+        minLevel: 6,
+      },
+      {
+        id: "szczupak_jadowity",
+        name: "Szczupak z Jadowitą Jagodą",
+        desc: "Nocny szczupak w jagodach.",
+        ingredients: [
+          { itemId: "nocny_szczupak", qty: 1 },
+          { itemId: "jadowita_jagoda", qty: 2 },
+        ],
+        cookTimeMs: 900000,
+        xpOnCook: 25,
+        effect: { char_xp: 180 },
+        minLevel: 6,
+      },
+      {
+        id: "okon_gorzki",
+        name: "Okoń z Korzeniami",
+        desc: "Głębinowy okoń z gorzkimi korzeniami.",
+        ingredients: [
+          { itemId: "glebinowy_okon", qty: 1 },
+          { itemId: "korzenie_gorcze", qty: 2 },
+        ],
+        cookTimeMs: 780000,
+        xpOnCook: 21,
+        effect: { char_xp: 160 },
+        minLevel: 6,
+      },
+      {
+        id: "wegorz_torfowy",
+        name: "Węgorz Torfowy",
+        desc: "Łąkowy węgorz z torfowcem.",
+        ingredients: [
+          { itemId: "lakowy_wegorz", qty: 1 },
+          { itemId: "torfowiec", qty: 2 },
+        ],
+        cookTimeMs: 900000,
+        xpOnCook: 24,
+        effect: { char_xp: 170, mining_xp: 50 },
+        minLevel: 7,
+      },
+      {
+        id: "karp_wyprawa",
+        name: "Karp Wyprawa",
+        desc: "Tajemniczy karp z kwiatami bagiennymi.",
+        ingredients: [
+          { itemId: "tajemniczy_karp", qty: 1 },
+          { itemId: "bagienne_kwiaty", qty: 2 },
+        ],
+        cookTimeMs: 1200000,
+        xpOnCook: 30,
+        effect: { expedition_charges: 1 },
+        minLevel: 8,
+      },
+      {
+        id: "ciernik_bagienny",
+        name: "Ciernik Bagienny",
+        desc: "Plamkowany ciernik z kwiatami bagiennymi.",
+        ingredients: [
+          { itemId: "plamkowany_ciernik", qty: 2 },
+          { itemId: "bagienne_kwiaty", qty: 1 },
+        ],
+        cookTimeMs: 780000,
+        xpOnCook: 20,
+        effect: { fishing_xp: 180 },
+        minLevel: 7,
+      },
+      {
+        id: "rosol_rzeznicki",
+        name: "Rosół Rzeźnicki",
+        desc: "Bogaty rosół z rzeźnika bagien.",
+        ingredients: [
+          { itemId: "rzeznik_bagien", qty: 1 },
+          { itemId: "mech_lesny", qty: 2 },
+        ],
+        cookTimeMs: 960000,
+        xpOnCook: 26,
+        effect: { char_xp: 200 },
+        minLevel: 7,
+      },
+      {
+        id: "leszcz_kucharski",
+        name: "Leszcz Kucharski",
+        desc: "Różowy leszcz z lawendą.",
+        ingredients: [
+          { itemId: "rozowy_leszcz", qty: 1 },
+          { itemId: "gorska_lawenda", qty: 2 },
+        ],
+        cookTimeMs: 840000,
+        xpOnCook: 22,
+        effect: { cooking_xp: 150 },
+        minLevel: 8,
+      },
+      {
+        id: "sum_gorski",
+        name: "Sum z Górskich Korzeni",
+        desc: "Mroczny sum z gorzkimi korzeniami.",
+        ingredients: [
+          { itemId: "mroczny_sum", qty: 1 },
+          { itemId: "korzenie_gorcze", qty: 3 },
+        ],
+        cookTimeMs: 1500000,
+        xpOnCook: 45,
+        effect: { char_xp: 400 },
+        minLevel: 12,
+      },
+      {
+        id: "wegorz_jadowity",
+        name: "Węgorz w Jagodach",
+        desc: "Krwawy węgorz w jadowitych jagodach.",
+        ingredients: [
+          { itemId: "krwawy_wegorz", qty: 1 },
+          { itemId: "jadowita_jagoda", qty: 2 },
+        ],
+        cookTimeMs: 1500000,
+        xpOnCook: 45,
+        effect: { fishing_xp: 500 },
+        minLevel: 12,
+      },
+      {
+        id: "szczupak_mglisty",
+        name: "Szczupak Mglisty",
+        desc: "Srebrny szczupak z mglistą rosą.",
+        ingredients: [
+          { itemId: "srebrny_szczupak", qty: 1 },
+          { itemId: "mglista_ros", qty: 2 },
+        ],
+        cookTimeMs: 1680000,
+        xpOnCook: 50,
+        effect: { char_xp: 350, foraging_xp: 150 },
+        minLevel: 14,
+      },
+      {
+        id: "okon_lawenda",
+        name: "Złoty Okoń w Lawendzie",
+        desc: "Złoty okoń z lawendą górską.",
+        ingredients: [
+          { itemId: "zloty_okon", qty: 1 },
+          { itemId: "gorska_lawenda", qty: 2 },
+        ],
+        cookTimeMs: 1680000,
+        xpOnCook: 52,
+        effect: { char_xp: 300, fishing_xp: 300 },
+        minLevel: 14,
+      },
+      {
+        id: "albinos_torfowy",
+        name: "Albinos w Torfie",
+        desc: "Jaskiniowy albinos w torfowcu.",
+        ingredients: [
+          { itemId: "jaskiniowy_albinos", qty: 1 },
+          { itemId: "torfowiec", qty: 3 },
+        ],
+        cookTimeMs: 1800000,
+        xpOnCook: 55,
+        effect: { expedition_charges: 2 },
+        minLevel: 16,
+      },
+      {
+        id: "brzana_ognista",
+        name: "Ognista Brzana Pieczona",
+        desc: "Brzana z termalnych źródeł z korzeniami.",
+        ingredients: [
+          { itemId: "ognista_brzana", qty: 1 },
+          { itemId: "korzenie_gorcze", qty: 2 },
+        ],
+        cookTimeMs: 1800000,
+        xpOnCook: 55,
+        effect: { char_xp: 450 },
+        minLevel: 16,
+      },
+      {
+        id: "tolpyga_gornicza",
+        name: "Tołpyga Górnicza",
+        desc: "Nocna tołpyga z kwiatami bagiennymi.",
+        ingredients: [
+          { itemId: "nocna_tolpyga", qty: 1 },
+          { itemId: "bagienne_kwiaty", qty: 2 },
+        ],
+        cookTimeMs: 1800000,
+        xpOnCook: 55,
+        effect: { mining_xp: 300 },
+        minLevel: 16,
+      },
+      {
+        id: "pierogi_glebin",
+        name: "Pierogi z Głębin",
+        desc: "Pierogi z sumem i złotym okoniem.",
+        ingredients: [
+          { itemId: "mroczny_sum", qty: 1 },
+          { itemId: "zloty_okon", qty: 1 },
+          { itemId: "korzenie_lecznicze", qty: 2 },
+        ],
+        cookTimeMs: 2400000,
+        xpOnCook: 75,
+        effect: {
+          char_xp: 600,
+          fishing_xp: 50,
+          foraging_xp: 50,
+          mining_xp: 50,
+          cooking_xp: 50,
+        },
+        minLevel: 20,
+      },
+      {
+        id: "rosol_mistrza",
+        name: "Rosół Mistrza",
+        desc: "Rosół z szczupaka i sandacza z mglistą rosą.",
+        ingredients: [
+          { itemId: "nocny_szczupak", qty: 1 },
+          { itemId: "rzeczny_sandacz", qty: 1 },
+          { itemId: "mglista_ros", qty: 2 },
+        ],
+        cookTimeMs: 2100000,
+        xpOnCook: 65,
+        effect: { char_xp: 500, expedition_charges: 2 },
+        minLevel: 18,
+      },
+      {
+        id: "uczta_khorinis",
+        name: "Uczta Khorinis",
+        desc: "Wielka uczta z najlepszych ryb i ziół.",
+        ingredients: [
+          { itemId: "gorski_pstrag", qty: 1 },
+          { itemId: "srebrzysty_lipien", qty: 1 },
+          { itemId: "gorska_lawenda", qty: 2 },
+          { itemId: "bagienne_kwiaty", qty: 2 },
+        ],
+        cookTimeMs: 2700000,
+        xpOnCook: 90,
+        effect: {
+          char_xp: 500,
+          fishing_xp: 100,
+          foraging_xp: 100,
+          mining_xp: 100,
+          cooking_xp: 100,
+          expedition_charges: 3,
+        },
+        minLevel: 25,
+      },
+    ];
+    list.forEach(function (rec) {
+      r[rec.id] = rec;
+    });
+    return r;
+  })();
+
+  var _COOK_QUALITY_NAMES = {
+    1: "Zwykła",
+    2: "Dobra",
+    3: "Wyśmienita",
+    4: "Mistrzowska",
+  };
+  var _COOK_QUALITY_COLORS = {
+    1: "#9a9a8e",
+    2: "#4a9eff",
+    3: "#a855f7",
+    4: "#f59e0b",
+  };
+  var _COOK_ITEM_NAMES = {
+    pospolita_plotka: "Pospolita Płoć",
+    pospolity_karp: "Pospolity Karp",
+    bagienny_okon: "Bagienny Okoń",
+    rzeczna_ukleja: "Rzeczna Ukleja",
+    maly_leszcz: "Mały Leszcz",
+    gorski_karas: "Górski Karaś",
+    khorinis_plotka: "Khoriniska Płotka",
+    maly_wegorzyca: "Mały Węgorzyca",
+    wasaty_piskorz: "Wąsaty Piskorz",
+    tlusta_makrela: "Tłusta Makrela",
+    rzeczny_sandacz: "Rzeczny Sandacz",
+    gorski_pstrag: "Górski Pstrąg",
+    srebrzysty_lipien: "Srebrzysty Lipień",
+    nocny_szczupak: "Nocny Szczupak",
+    glebinowy_okon: "Głębinowy Okoń",
+    lakowy_wegorz: "Łąkowy Węgorz",
+    tajemniczy_karp: "Tajemniczy Karp",
+    plamkowany_ciernik: "Plamkowany Ciernik",
+    rzeznik_bagien: "Rzeźnik Bagien",
+    rozowy_leszcz: "Różowy Leszcz",
+    mroczny_sum: "Mroczny Sum",
+    krwawy_wegorz: "Krwawy Węgorz",
+    srebrny_szczupak: "Srebrny Szczupak",
+    zloty_okon: "Złoty Okoń",
+    jaskiniowy_albinos: "Jaskiniowy Albinos",
+    ognista_brzana: "Ognista Brzana",
+    nocna_tolpyga: "Nocna Tołpyga",
+    mech_lesny: "Mech Leśny",
+    korzenie_lecznicze: "Korzenie Lecznicze",
+    jadowita_jagoda: "Jadowita Jagoda",
+    torfowiec: "Torfowiec",
+    bagienne_kwiaty: "Bagienne Kwiaty",
+    korzenie_gorcze: "Gorzkie Korzenie",
+    gorska_lawenda: "Górska Lawenda",
+    mglista_ros: "Mglista Rosa",
+    cienistrawa: "Cienistrawa",
+  };
+
+  function _fmtCookMs(ms) {
+    var s = Math.ceil(ms / 1000);
+    var m = Math.floor(s / 60);
+    s = s % 60;
+    if (m === 0) return s + "s";
+    return m + "min " + (s > 0 ? s + "s" : "");
+  }
+
+  function _cookEffectLabel(effect) {
+    if (!effect) return "";
+    var parts = [];
+    if (effect.char_xp) parts.push("+" + effect.char_xp + " EXP postaci");
+    if (effect.fishing_xp)
+      parts.push("+" + effect.fishing_xp + " EXP wędkarstwa");
+    if (effect.foraging_xp)
+      parts.push("+" + effect.foraging_xp + " EXP zbieractwa");
+    if (effect.mining_xp) parts.push("+" + effect.mining_xp + " EXP wydobycia");
+    if (effect.cooking_xp)
+      parts.push("+" + effect.cooking_xp + " EXP gotowania");
+    if (effect.expedition_charges)
+      parts.push("+" + effect.expedition_charges + " ładunek wyprawy");
+    return parts.join(", ");
+  }
+
+  App.onCookingComplete = function (data) {
+    var char = App.state.character;
+    if (char) {
+      char.activity = data.activity || { type: null };
+      if (data.inventory) char.inventory = data.inventory;
+      if (!char.cooking) char.cooking = {};
+      if (data.cookingLevel !== undefined)
+        char.cooking.level = data.cookingLevel;
+      if (data.cookingXp !== undefined) char.cooking.xp = data.cookingXp;
+      if (data.recipeBook !== undefined)
+        char.cooking.recipeBook = data.recipeBook;
+      App.fixServerTimestamps(char);
+    }
+    var qn = _COOK_QUALITY_NAMES[data.quality] || "";
+    var rec = App._COOKING_RECIPES[data.recipeId];
+    var rName = rec ? rec.name : data.recipeId;
+    var msg = "Ugotowano: " + rName;
+    if (data.quality > 1) msg += " (" + qn + ")";
+    App.showNotification(msg, "success");
+    if (App.state.currentSection === "cooking") App.renderCookingView();
+    if (App.state.currentSection === "bag") App.renderBag();
+    App.renderActivityDisplay();
+    if (char) App.updateCharacterUI(char);
+  };
+
+  App.eatDish = async function (itemId) {
+    var char = App.state.character;
+    if (!char) return;
+    var today = App.todayDateStr();
+    var mealsToday =
+      char.cooking && char.cooking.mealDate === today
+        ? char.cooking.mealsToday || 0
+        : 0;
+    if (mealsToday >= 20) {
+      App.showNotification(
+        "Dzienny limit posiłków (20) został osiągnięty. Reset o północy.",
+        "error",
+      );
+      return;
+    }
+    try {
+      var token = localStorage.getItem("mg_token");
+      var res = await fetch("/api/cooking/eat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ itemId }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      if (data.inventory) char.inventory = data.inventory;
+      if (data.level !== undefined) char.level = data.level;
+      if (data.exp !== undefined) char.exp = data.exp;
+      if (data.miningLevel !== undefined) char.miningLevel = data.miningLevel;
+      if (data.miningXp !== undefined) char.miningXp = data.miningXp;
+      if (data.foragingLevel !== undefined)
+        char.foragingLevel = data.foragingLevel;
+      if (data.foragingXp !== undefined) char.foragingXp = data.foragingXp;
+      if (data.fishing && char.fishing) {
+        char.fishing.level = data.fishing.level;
+        char.fishing.xp = data.fishing.xp;
+      }
+      if (data.cooking) {
+        if (!char.cooking) char.cooking = {};
+        char.cooking.level = data.cooking.level;
+        char.cooking.xp = data.cooking.xp;
+        char.cooking.mealsToday = data.mealsToday;
+        char.cooking.mealDate = today;
+      }
+      if (data.bonusExpeditionCharges !== undefined)
+        char.bonusExpeditionCharges = data.bonusExpeditionCharges;
+      var gained = data.gained || {};
+      var parts = [];
+      if (gained.char_xp) parts.push("+" + gained.char_xp + " EXP");
+      if (gained.fishing_xp)
+        parts.push("+" + gained.fishing_xp + " EXP wędkarstwa");
+      if (gained.foraging_xp)
+        parts.push("+" + gained.foraging_xp + " EXP zbieractwa");
+      if (gained.mining_xp)
+        parts.push("+" + gained.mining_xp + " EXP wydobycia");
+      if (gained.cooking_xp)
+        parts.push("+" + gained.cooking_xp + " EXP gotowania");
+      if (gained.expedition_charges)
+        parts.push("+" + gained.expedition_charges + " ładunek wyprawy");
+      App.showNotification(
+        "Smacznego! " + (parts.length ? parts.join(", ") : ""),
+        "success",
+      );
+      App.updateCharacterUI(char);
+      if (App.state.currentSection === "bag") App.renderBag();
+      if (App.state.currentSection === "cooking") App.renderCookingView();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.startCooking = async function (recipeId, force) {
+    var char = App.state.character;
+    if (!char) return;
+    try {
+      var token = localStorage.getItem("mg_token");
+      var res = await fetch("/api/cooking/start", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ recipeId, force: !!force }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        if (data.code === "activity_active") {
+          var labels = {
+            hunting: "polowanie",
+            guard: "wartę",
+            foraging: "zbieractwo",
+            fishing: "wędkowanie",
+            brewing: "warzenie",
+            mining: "wydobycie",
+            cooking: "gotowanie",
+          };
+          var cur = labels[data.currentActivity] || data.currentActivity;
+          var _ok = await App.showConfirmAsync(
+            "Twoja postać jest zajęta",
+            "Aktualnie trwa " + cur + ". Przerwać i rozpocząć gotowanie?",
+          );
+          if (_ok) return App.startCooking(recipeId, true);
+        } else {
+          App.showNotification(data.error || "Błąd", "error");
+        }
+        return;
+      }
+      char.activity = data.activity || char.activity;
+      if (data.inventory) char.inventory = data.inventory;
+      App.fixServerTimestamps(char);
+      App.showNotification("Rozpoczęto gotowanie!", "success");
+      App.renderCookingView();
+      App.renderActivityDisplay();
+      App._updateActivityTimers();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.addCookingQueue = async function (recipeId) {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/cooking/queue-add", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ recipeId }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      var char = App.state.character;
+      if (char) {
+        char.activity = data.activity || char.activity;
+        if (data.inventory) char.inventory = data.inventory;
+        App.fixServerTimestamps(char);
+      }
+      App.showNotification("Dodano do kolejki!", "success");
+      App.renderCookingView();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.stopCooking = async function () {
+    if (
+      !(await App.showConfirmAsync(
+        "Przerwać gotowanie?",
+        "Składniki zostaną zwrócone.",
+      ))
+    )
+      return;
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/cooking/stop", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      var char = App.state.character;
+      if (char) {
+        char.activity = { type: null };
+        if (data.inventory) char.inventory = data.inventory;
+      }
+      App.showNotification(
+        "Gotowanie przerwane — składniki zwrócone.",
+        "success",
+      );
+      App.renderCookingView();
+      App.renderActivityDisplay();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  };
+
+  App.renderCookingView = function () {
+    var container = document.getElementById("cooking-container");
+    if (!container) return;
+    var char = App.state.character;
+    if (!char) {
+      container.innerHTML = '<div class="info-box">Brak danych postaci.</div>';
+      return;
+    }
+    var cooking = char.cooking || {};
+    var cLevel = cooking.level || 1;
+    var cXp = cooking.xp || 0;
+    var today = App.todayDateStr();
+    var mealsToday = cooking.mealDate === today ? cooking.mealsToday || 0 : 0;
+    var inv = char.inventory || [];
+    var activity = char.activity || {};
+    var isCooking = activity.type === "cooking";
+
+    function _cXpNeeded(lv) {
+      if (lv < 1) lv = 1;
+      if (lv <= 5) return lv * 100;
+      if (lv <= 15) return Math.floor(500 + (lv - 5) * 250);
+      if (lv <= 30) return Math.floor(3000 + (lv - 15) * 700);
+      if (lv <= 50) return Math.floor(13500 + (lv - 30) * 2200);
+      if (lv <= 80) return Math.floor(57500 + (lv - 50) * 7000);
+      if (lv <= 120) return Math.floor(267500 + (lv - 80) * 23000);
+      return Math.floor(1187500 + (lv - 120) * 75000);
+    }
+    var xpNeeded = _cXpNeeded(cLevel);
+    var xpPct =
+      xpNeeded > 0 ? Math.min(100, Math.round((cXp / xpNeeded) * 100)) : 100;
+
+    function _qualityChances(lv) {
+      if (lv <= 10) return { 1: 100, 2: 0, 3: 0, 4: 0 };
+      if (lv <= 25) return { 1: 70, 2: 30, 3: 0, 4: 0 };
+      if (lv <= 50) return { 1: 40, 2: 45, 3: 15, 4: 0 };
+      if (lv <= 100) return { 1: 20, 2: 40, 3: 30, 4: 10 };
+      return { 1: 5, 2: 30, 3: 45, 4: 20 };
+    }
+    var chances = _qualityChances(cLevel);
+
+    var html = "";
+
+    html +=
+      '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">';
+    html +=
+      '<div class="stat-card"><div class="sc-val" style="color:#f59e0b">Poz. ' +
+      cLevel +
+      '</div><div class="sc-label">Gotowanie</div></div>';
+    html +=
+      '<div class="stat-card"><div class="sc-val" style="color:#f59e0b">' +
+      cXp +
+      "/" +
+      xpNeeded +
+      '</div><div class="sc-label">EXP gotowania</div></div>';
+    html +=
+      '<div class="stat-card"><div class="sc-val" style="color:#81c784">' +
+      mealsToday +
+      '/20</div><div class="sc-label">Posiłki dziś</div></div>';
+    if (char.bonusExpeditionCharges)
+      html +=
+        '<div class="stat-card"><div class="sc-val" style="color:#f59e0b">+' +
+        char.bonusExpeditionCharges +
+        '</div><div class="sc-label">Bon. ładunki wyprawy</div></div>';
+    html += "</div>";
+
+    html +=
+      '<div style="margin-bottom:10px;padding:8px 12px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;font-size:0.8rem">';
+    html +=
+      '<span style="color:var(--text3)">Jakość przy poziomie ' +
+      cLevel +
+      ":</span> ";
+    [1, 2, 3, 4].forEach(function (q) {
+      if (!chances[q]) return;
+      html +=
+        '<span style="color:' +
+        _COOK_QUALITY_COLORS[q] +
+        ';margin-right:8px">' +
+        _COOK_QUALITY_NAMES[q] +
+        " " +
+        chances[q] +
+        "%</span>";
+    });
+    html += "</div>";
+
+    if (isCooking) {
+      var rec = App._COOKING_RECIPES[activity.recipeId];
+      var rName = rec ? rec.name : activity.recipeId;
+      var remMs = Math.max(0, (activity.cookEndTime || 0) - Date.now());
+      var queue = activity.cookQueue || [];
+      html +=
+        '<div style="padding:14px;background:rgba(245,158,11,0.07);border:1px solid rgba(245,158,11,0.3);border-radius:8px;margin-bottom:14px">';
+      html +=
+        '<div style="font-weight:600;margin-bottom:6px;color:#f59e0b">🍳 Gotowanie w toku</div>';
+      html +=
+        '<div style="margin-bottom:4px"><strong>' + rName + "</strong></div>";
+      html +=
+        '<div id="cooking-timer" style="font-size:0.85rem;color:var(--text3);margin-bottom:8px">Pozostało: ' +
+        _fmtCookMs(remMs) +
+        "</div>";
+      if (queue.length > 0) {
+        html +=
+          '<div style="font-size:0.8rem;color:var(--text3);margin-bottom:6px">Kolejka (' +
+          queue.length +
+          "/5):</div>";
+        queue.forEach(function (q, i) {
+          var qr = App._COOKING_RECIPES[q.recipeId];
+          html +=
+            '<div style="font-size:0.8rem;padding:2px 0">' +
+            (i + 1) +
+            ". " +
+            (qr ? qr.name : q.recipeId) +
+            "</div>";
+        });
+      } else {
+        html +=
+          '<div style="font-size:0.8rem;color:var(--text3);margin-bottom:6px">Kolejka pusta</div>';
+      }
+      html +=
+        '<button class="btn btn-sm btn-secondary" onclick="App.stopCooking()" style="margin-top:6px;background:#7f1d1d">Przerwij gotowanie</button>';
+      html += "</div>";
+    }
+
+    var recipeBook = cooking.recipeBook || {};
+    var totalRecipes = Object.keys(App._COOKING_RECIPES).length;
+    var discoveredCount = Object.keys(recipeBook).length;
+    html +=
+      '<div style="margin-bottom:14px;padding:10px 14px;background:var(--bg2);border:1px solid var(--border);border-radius:8px">';
+    html +=
+      '<div style="font-weight:600;margin-bottom:8px;color:var(--text)">Księga Przepisów <span style="font-size:0.8rem;font-weight:400;color:var(--text3)">(' +
+      discoveredCount +
+      "/" +
+      totalRecipes +
+      " odkrytych)</span></div>";
+    if (discoveredCount === 0) {
+      html +=
+        '<div style="font-size:0.85rem;color:var(--text3)">Ugotuj dowolne danie, aby odkryć pierwszy przepis.</div>';
+    } else {
+      html += '<div style="display:flex;flex-wrap:wrap;gap:6px">';
+      Object.keys(recipeBook).forEach(function (rid) {
+        var entry = recipeBook[rid];
+        var r = App._COOKING_RECIPES[rid];
+        if (!r) return;
+        html +=
+          '<div style="padding:4px 10px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);border-radius:20px;font-size:0.8rem">';
+        html +=
+          r.name +
+          ' <span style="color:var(--text3)">×' +
+          (entry.count || 0) +
+          "</span>";
+        html += "</div>";
+      });
+      html += "</div>";
+    }
+    html += "</div>";
+
+    html +=
+      '<div style="margin-bottom:8px;font-weight:600;color:var(--text)">Przepisy</div>';
+    var recipes = Object.values(App._COOKING_RECIPES);
+    recipes.forEach(function (rec) {
+      var canLevel = cLevel >= rec.minLevel;
+      var canAfford = rec.ingredients.every(function (ing) {
+        var slot = inv.find(function (x) {
+          return x.itemId === ing.itemId;
+        });
+        return slot && slot.quantity >= ing.qty;
+      });
+      var locked = !canLevel;
+      html +=
+        '<div style="padding:10px 12px;margin-bottom:8px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;' +
+        (locked ? "opacity:0.5;" : "") +
+        '">';
+      html +=
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">';
+      html += '<div style="flex:1;min-width:200px">';
+      html +=
+        '<div style="font-weight:600;margin-bottom:2px">' +
+        rec.name +
+        (locked
+          ? ' <span style="color:#9a9a8e;font-size:0.75rem">(wymaga poz. ' +
+            rec.minLevel +
+            ")</span>"
+          : "") +
+        "</div>";
+      html +=
+        '<div style="font-size:0.8rem;color:var(--text3);margin-bottom:4px">' +
+        rec.desc +
+        "</div>";
+      html += '<div style="font-size:0.78rem;margin-bottom:4px">';
+      html += '<span style="color:var(--text3)">Składniki: </span>';
+      rec.ingredients.forEach(function (ing) {
+        var slot = inv.find(function (x) {
+          return x.itemId === ing.itemId;
+        });
+        var have = slot ? slot.quantity : 0;
+        var enough = have >= ing.qty;
+        html +=
+          '<span style="color:' +
+          (enough ? "#81c784" : "#e57373") +
+          ';margin-right:6px">' +
+          (_COOK_ITEM_NAMES[ing.itemId] || ing.itemId) +
+          " x" +
+          ing.qty +
+          " (" +
+          have +
+          ")</span>";
+      });
+      html += "</div>";
+      html +=
+        '<div style="font-size:0.78rem;color:#f59e0b">Efekt: ' +
+        _cookEffectLabel(rec.effect) +
+        "</div>";
+      html +=
+        '<div style="font-size:0.75rem;color:var(--text3)">Czas: ' +
+        _fmtCookMs(rec.cookTimeMs) +
+        " · +" +
+        rec.xpOnCook +
+        " EXP gotowania</div>";
+      html += "</div>";
+      if (!locked) {
+        html +=
+          '<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">';
+        if (!isCooking) {
+          html +=
+            '<button class="btn btn-sm btn-primary" ' +
+            (canAfford ? "" : "disabled") +
+            " onclick=\"App.startCooking('" +
+            rec.id +
+            "')\">Gotuj</button>";
+        } else {
+          var queue = (char.activity && char.activity.cookQueue) || [];
+          html +=
+            '<button class="btn btn-sm btn-secondary" ' +
+            (canAfford && queue.length < 5 ? "" : "disabled") +
+            " onclick=\"App.addCookingQueue('" +
+            rec.id +
+            "')\">Do kolejki</button>";
+        }
+        html += "</div>";
+      }
+      html += "</div>";
+      html += "</div>";
+    });
+
+    container.innerHTML = html;
   };
 
   return App;

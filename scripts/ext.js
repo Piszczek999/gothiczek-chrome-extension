@@ -41,41 +41,56 @@ class ExtensionController {
   }
 }
 async function fetchFarm() {
-  const res = await fetch("/api/game/farm", {
-    headers: { Authorization: "Bearer " + token },
-  });
+  try {
+    const res = await fetch("/api/game/farm", {
+      headers: { Authorization: "Bearer " + token },
+    });
 
-  if (!res.ok) return;
+    if (!res.ok) return;
 
-  const data = await res.json();
+    const data = await res.json();
 
-  App.state.farmOwned = data.owned;
-  if (!data.owned) return;
+    App.state.farmOwned = data.owned;
+    if (!data.owned) return;
 
-  App.state.farmPlots = data.plots;
-  App.state.farmFetchTime = Date.now();
+    App.state.farmPlots = data.plots;
+    App.state.farmFetchTime = Date.now();
+  } catch (e) {
+    console.error("Error fetching farm data:", e);
+  }
 }
 
 async function generateCampRaport() {
   async function fetchCampMembers() {
-    const res = await fetch("/api/camps/state", {
-      headers: { Authorization: "Bearer " + token },
-    });
-    if (!res.ok) {
-      console.error(res);
-      return;
+    try {
+      const res = await fetch("/api/camps/state", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!res.ok) {
+        console.error(res);
+        return;
+      }
+      const data = await res.json();
+      return data.camps.new.members.concat(
+        data.camps.old.members,
+        data.camps.swamp.members,
+      );
+    } catch (e) {
+      console.error("Error fetching data:", e);
     }
-    const data = await res.json();
-    return data.camps.new.members;
   }
 
   async function fetchRanking() {
-    const res = await fetch("/api/game/ranking");
-    if (!res.ok) {
-      console.error(res);
-      return;
+    try {
+      const res = await fetch("/api/game/ranking");
+      if (!res.ok) {
+        console.error(res);
+        return;
+      }
+      return await res.json();
+    } catch (e) {
+      console.error("Error fetching data:", e);
     }
-    return await res.json();
   }
 
   function getWeaponByName(name) {
@@ -100,6 +115,7 @@ async function generateCampRaport() {
   return members.map((m) => {
     const r = rankingPlayers.find((p) => p.name === m.charName);
     return {
+      userId: m.userId,
       campReputation: m.campReputation,
       charName: m.charName,
       joinedAt: m.joinedAt,
@@ -110,6 +126,7 @@ async function generateCampRaport() {
       armor: getArmorByName(r.equippedArmorName)?.defense || 0,
       belt: getBeltByName(r.equippedBeltName)?.damageBonus || 0,
       ring: getRingByName(r.equippedRingName)?.damageBonus || 0,
+      campId: r.campId,
       gold: r.gold,
       exp: r.exp,
     };

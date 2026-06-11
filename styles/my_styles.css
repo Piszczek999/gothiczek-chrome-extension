@@ -169,3 +169,30 @@
   border-left: 1px solid #9dff00;
   padding-left: 12px;
 }
+
+#hunt-damage-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+#hunt-damage-slider {
+  flex: 1;
+  min-width: 0;
+}
+
+#hunt-damage-label {
+  width: 70px;
+  font-family: "Open Sans", sans-serif;
+  font-size: 0.85em;
+}
+
+.hunt-damage-modified {
+  color: #ff9d00;
+}
+
+.hunt-damage-original {
+  color: #888;
+  font-size: 0.85em;
+}

@@ -69,10 +69,14 @@ class AutomationSystem {
   scheduleBurglary(additionalDelay = 0) {
     clearTimeout(this.burglaryTimer);
 
-    const delay = Math.max(
-      0,
-      (App.state.character.burglaryCooldownUntil ?? 0) - Date.now(),
-    );
+    const { arenaState } = App.state.character;
+
+    const delay = arenaState.active
+      ? 10 * SECOND
+      : Math.max(
+          0,
+          (App.state.character.burglaryCooldownUntil ?? 0) - Date.now(),
+        );
 
     this.log("scheduleBurglary", delay + additionalDelay);
 
@@ -147,7 +151,7 @@ class AutomationSystem {
       }
 
       App.showSection("arena");
-      await App.enterArena();
+      await this.enterArena();
       App.renderActivityDisplay();
     } finally {
       this.scheduleArena(30 * SECOND);
@@ -177,6 +181,8 @@ class AutomationSystem {
       if (!target) return;
 
       await App._doRob(target.userId, target.name ?? "targetName");
+    } catch (e) {
+      console.error("Error fetching data:", e);
     } finally {
       this.scheduleRob();
     }
@@ -191,7 +197,7 @@ class AutomationSystem {
 
       if (cooldownLeft > 0) return;
 
-      await App._doBurglary();
+      await App._doBurglary(true);
     } finally {
       this.scheduleBurglary();
     }
@@ -247,51 +253,57 @@ class AutomationSystem {
   }
 
   async autoJoinWar() {
-    const res = await fetch("/api/war/state", {
-      headers: { Authorization: "Bearer " + token },
-    });
+    try {
+      const res = await fetch("/api/war/state", {
+        headers: { Authorization: "Bearer " + token },
+      });
 
-    if (!res.ok) {
-      console.warn("[autoJoinWar] failed:", res.status);
-      return;
+      if (!res.ok) {
+        console.warn("[autoJoinWar] failed:", res.status);
+        return;
+      }
+
+      const data = await res.json();
+      App.state.warData = data;
+
+      const wars = data?.wars ?? [];
+
+      const joinable = wars.filter(
+        (w) =>
+          (w.status === "active" || w.status === "countdown") && !w.iAmJoined,
+      );
+
+      await Promise.allSettled(
+        joinable.map(async (war) => {
+          const joinRes = await fetch("/api/war/join", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + token,
+            },
+            body: JSON.stringify({ warId: war.id }),
+          });
+
+          if (!joinRes.ok) return;
+
+          await fetch("/api/war/style", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + token,
+            },
+            body: JSON.stringify({
+              warId: war.id,
+              style: ["defensive", "fast", "balanced"][
+                Math.floor(Math.random() * 3)
+              ],
+            }),
+          });
+        }),
+      );
+    } catch (e) {
+      console.error("Error fetching data:", e);
     }
-
-    const data = await res.json();
-    App.state.warData = data;
-
-    const wars = data?.wars ?? [];
-
-    const joinable = wars.filter(
-      (w) =>
-        (w.status === "active" || w.status === "countdown") && !w.iAmJoined,
-    );
-
-    await Promise.allSettled(
-      joinable.map(async (war) => {
-        const joinRes = await fetch("/api/war/join", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: "Bearer " + token,
-          },
-          body: JSON.stringify({ warId: war.id }),
-        });
-
-        if (!joinRes.ok) return;
-
-        await fetch("/api/war/style", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: "Bearer " + token,
-          },
-          body: JSON.stringify({
-            warId: war.id,
-            style: "balanced",
-          }),
-        });
-      }),
-    );
   }
 
   // ─────────────────────────────────────────────
@@ -300,12 +312,12 @@ class AutomationSystem {
 
   onArenaFinished() {
     const map = {
-      foraging: () => App.doStartForaging(this.lastAreaId),
+      foraging: () => App.startForaging(this.lastAreaId),
 
-      hunting: () => App.doStartHunt(this.lastMonsterId),
+      hunting: () => App.startHunt(this.lastMonsterId),
 
-      guard: () => App.doStartGuard(),
-
+      guard: () => App.startGuard(),
+      fishing: () => App.doStartFishing(),
       mining: () => {},
 
       brewing: () => console.error("invalid state: brewing"),
@@ -336,4 +348,96 @@ class AutomationSystem {
 
     console.log(name, "at", new Date().toLocaleTimeString(), "for", duration);
   }
+
+  async enterArena() {
+    try {
+      const res = await fetch("/api/game/arena/enter", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      const char = App.state.character;
+      if (char && data.inventory) {
+        char.inventory = data.inventory;
+      }
+      if (char && data.arenaState) {
+        char.arenaState = data.arenaState;
+        var sNow = data.arenaState.serverNow || Date.now();
+        var rem = data.arenaState.nextBattleAt
+          ? data.arenaState.nextBattleAt - sNow
+          : 5000;
+        char.arenaState.nextBattleAt = Date.now() + Math.max(0, rem);
+      }
+      App.renderArena();
+    } catch (e) {
+      App.showNotification("Błąd połączenia", "error");
+    }
+  }
 }
+
+// App.state.socket.on("war_update", async () => {
+//   const res = await fetch("/api/war/state", {
+//     headers: { Authorization: "Bearer " + localStorage["mg_token"] },
+//   });
+
+//   if (!res.ok) {
+//     console.warn("[autoJoinWar] failed:", res.status);
+//     return;
+//   }
+
+//   const data = await res.json();
+//   const wars = data?.wars ?? [];
+//   const joinable = wars.filter(
+//     (w) => (w.status === "active" || w.status === "countdown") && !w.iAmJoined,
+//   );
+
+//   await Promise.allSettled(
+//     joinable.map(async (war) => {
+//       const joinRes = await fetch("/api/war/join", {
+//         method: "POST",
+//         headers: {
+//           "Content-Type": "application/json",
+//           Authorization: "Bearer " + localStorage["mg_token"],
+//         },
+//         body: JSON.stringify({ warId: war.id }),
+//       });
+
+//       if (!joinRes.ok) return;
+
+//       await fetch("/api/war/style", {
+//         method: "POST",
+//         headers: {
+//           "Content-Type": "application/json",
+//           Authorization: "Bearer " + localStorage["mg_token"],
+//         },
+//         body: JSON.stringify({
+//           warId: war.id,
+//           style: "balanced",
+//         }),
+//       });
+//     }),
+//   );
+// });
+
+// App.state.warData.history[0].rounds
+//   .filter((r) => r.wave === 1)
+//   .map((r) => ({
+//     style: r.defenderStyle,
+//     strength: r.defenderBase,
+//   }))
+//   .reduce((acc, value) => {
+//     const key = value.style;
+
+//     if (!acc[key]) {
+//       acc[key] = { count: 0, strength: 0 };
+//     }
+
+//     acc[key].count += 1;
+//     acc[key].strength += value.strength;
+
+//     return acc;
+//   }, {});

@@ -4,6 +4,7 @@ class HuntSystem {
 
     this.sortedMonsters = [];
     this.monsterStats = new Map();
+    this._originalDamage = null;
   }
 
   // ─── getter/setter ────────────────────────────────────────────────
@@ -22,6 +23,8 @@ class HuntSystem {
   // ─── init ─────────────────────────────────────────────────────────
 
   init() {
+    this._originalDamage = App.state.character.damage;
+
     hookFunctionn(App, "renderMonsters", () => this.onRenderMonsters(), {
       patchFlag: "__huntPatched",
     });
@@ -137,6 +140,9 @@ class HuntSystem {
   refreshLabels() {
     const priority = document.getElementById("hunt-ratio-label");
     if (priority) this.updatePriorityLabel(priority);
+
+    const damageLabel = document.getElementById("hunt-damage-label");
+    if (damageLabel) this.updateDamageLabel(damageLabel);
   }
 
   updateMonstersStats() {
@@ -178,6 +184,8 @@ class HuntSystem {
 
     if (!title || document.getElementById("hunt-ratio-wrapper")) return;
 
+    // ─── exp/gold ratio slider ────────────────────────────────────
+
     const wrapper = document.createElement("div");
     wrapper.id = "hunt-ratio-wrapper";
 
@@ -215,7 +223,7 @@ class HuntSystem {
 
       if (!monster) return;
 
-      App.doStartHunt(monster.id);
+      App.startHunt(monster.id);
     });
 
     wrapper.appendChild(goldLabel);
@@ -225,6 +233,66 @@ class HuntSystem {
     wrapper.appendChild(huntButton);
 
     title.appendChild(wrapper);
+
+    // ─── damage slider ────────────────────────────────────────────
+
+    const damageWrapper = document.createElement("div");
+    damageWrapper.id = "hunt-damage-wrapper";
+
+    const damageIcon = document.createElement("span");
+    damageIcon.textContent = "⚔️";
+    damageIcon.title = "Obrażenia";
+
+    const maxDamage = Math.min(
+      this._originalDamage * 5,
+      App.state.gameData.weapons.reduce((max, w) => Math.max(max, w.damage), 0),
+    );
+
+    const damageSlider = document.createElement("input");
+    damageSlider.type = "range";
+    damageSlider.id = "hunt-damage-slider";
+    damageSlider.min = "1";
+    damageSlider.max = String(maxDamage);
+    damageSlider.step = "1";
+    damageSlider.value = String(App.state.character.damage);
+
+    const damageLabel = document.createElement("span");
+    damageLabel.id = "hunt-damage-label";
+
+    this.updateDamageLabel(damageLabel);
+
+    damageSlider.addEventListener("input", () => {
+      App.state.character.damage = parseInt(damageSlider.value, 10);
+      this.updateMonstersStats();
+    });
+
+    const damageResetButton = document.createElement("button");
+    damageResetButton.id = "hunt-damage-reset";
+    damageResetButton.className = "btn btn-secondary";
+    damageResetButton.textContent = "↺";
+    damageResetButton.title = "Resetuj obrażenia";
+
+    damageResetButton.addEventListener("click", () => {
+      App.state.character.damage = this._originalDamage;
+      damageSlider.value = String(this._originalDamage);
+      this.updateMonstersStats();
+    });
+
+    damageWrapper.appendChild(damageIcon);
+    damageWrapper.appendChild(damageSlider);
+    damageWrapper.appendChild(damageLabel);
+    damageWrapper.appendChild(damageResetButton);
+
+    title.appendChild(damageWrapper);
+  }
+
+  updateDamageLabel(label) {
+    const current = App.state.character.damage;
+    const isModified = current !== this._originalDamage;
+
+    label.innerHTML = isModified
+      ? `<span class="hunt-damage-modified">⚔️ ${current} <s class="hunt-damage-original">${this._originalDamage}</s></span>`
+      : `<span>⚔️ ${current}</span>`;
   }
 
   updatePriorityLabel(label) {
