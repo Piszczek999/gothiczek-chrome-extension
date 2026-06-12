@@ -4,7 +4,7 @@
     "priority": 1,
     "action": {
       "type": "redirect",
-      "redirect": { "extensionPath": "/scripts/app.js" }
+      "redirect": { "extensionPath": "/scripts/dist/app.js" }
     },
     "condition": {
       "urlFilter": "**/js/app.js",

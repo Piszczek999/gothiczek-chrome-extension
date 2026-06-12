@@ -19,7 +19,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["scripts/app.js"],
+      "resources": ["scripts/app.js", "scripts/dist/app.js"],
       "matches": ["*://*.gothiczek.pl/*"]
     }
   ],
