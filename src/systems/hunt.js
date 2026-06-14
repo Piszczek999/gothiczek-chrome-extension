@@ -36,7 +36,7 @@ class HuntSystem {
       this.onRenderMonsters();
     }
 
-    App.state.socket.on("weather_update", this.updateMonstersStats);
+    socket.on("weather_update", this.updateMonstersStats);
   }
 
   // ─── lifecycle ───────────────────────────────────────────────────

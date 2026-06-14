@@ -19,7 +19,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["scripts/app.js", "scripts/dist/app.js"],
+      "resources": ["src/app.js"],
       "matches": ["*://*.gothiczek.pl/*"]
     }
   ],
@@ -28,15 +28,22 @@
       "matches": ["*://*.gothiczek.pl/*"],
       "css": ["styles/my_styles.css"],
       "js": [
-        "scripts/ext.js",
-        "scripts/helper.js",
-        "scripts/systems/hunt.js",
-        "scripts/systems/gold.js",
-        "scripts/systems/timers.js",
-        "scripts/systems/automation.js",
-        "scripts/systems/shop.js",
-        "scripts/systems/arenaRewards.js",
-        "scripts/loader.js"
+        "src/ext.js",
+        "src/helper.js",
+        "src/systems/hunt.js",
+        "src/systems/gold.js",
+        "src/systems/timers.js",
+
+        "src/systems/automationArena.js",
+        "src/systems/automationCamp.js",
+        "src/systems/automationFarm.js",
+        "src/systems/automationThieves.js",
+        "src/systems/automation.js",
+
+        "src/systems/shop.js",
+        "src/systems/arenaRewards.js",
+        "src/generateCampRaport.js",
+        "src/loader.js"
       ],
       "run_at": "document_end",
       "world": "MAIN"

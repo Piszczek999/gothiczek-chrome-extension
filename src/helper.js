@@ -52,3 +52,49 @@ function oreItemName(itemId) {
   };
   return NAMES[itemId] || itemId;
 }
+
+const timestamp = () => new Date().toLocaleTimeString();
+
+function log(...args) {
+  console.log(
+    `%c[${timestamp()}] [INFO]`,
+    "color: #3b82f6; font-weight: bold;",
+    ...args,
+  );
+}
+
+function error(...args) {
+  console.error(
+    `%c[${timestamp()}] [ERROR]`,
+    "color: #ef4444; font-weight: bold;",
+    ...args,
+  );
+}
+
+function warn(...args) {
+  console.warn(
+    `%c[${timestamp()}] [WARN]`,
+    "color: #f59e0b; font-weight: bold;",
+    ...args,
+  );
+}
+
+function success(...args) {
+  console.log(
+    `%c[${timestamp()}] [SUCCESS]`,
+    "color: #22c55e; font-weight: bold;",
+    ...args,
+  );
+}
+
+function formatTime(time) {
+  const totalSeconds = Math.floor(time / 1000);
+
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  return [hours > 0 ? `${hours}h` : null, `${minutes}m`, `${seconds}s`]
+    .filter(Boolean)
+    .join(" ");
+}

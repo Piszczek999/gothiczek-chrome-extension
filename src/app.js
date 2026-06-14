@@ -10,6 +10,35 @@ const App = (function () {
       .replace(/'/g, "&#x27;");
   }
 
+  function escWithLinks(str) {
+    var s = String(str == null ? "" : str);
+    var result = "";
+    var lastIndex = 0;
+    var urlRe = /(https:\/\/\S+)/g;
+    var match;
+    while ((match = urlRe.exec(s)) !== null) {
+      result += esc(s.slice(lastIndex, match.index));
+      var url = match[1];
+      var trail = "";
+      var tm = url.match(/[.,!?;:)]+$/);
+      if (tm) {
+        trail = esc(tm[0]);
+        url = url.slice(0, -tm[0].length);
+      }
+      var eu = esc(url);
+      result +=
+        '<a href="' +
+        eu +
+        '" target="_blank" rel="noopener noreferrer" style="font-weight:bold;text-decoration:underline;color:inherit;cursor:pointer">' +
+        eu +
+        "</a>" +
+        trail;
+      lastIndex = match.index + match[0].length;
+    }
+    result += esc(s.slice(lastIndex));
+    return result;
+  }
+
   App.state = {
     character: null,
     gameData: null,
@@ -25,6 +54,8 @@ const App = (function () {
     selectedSeedPlotIndex: null,
     foragingLocalCycleStart: null,
     foragingRecentDrops: [],
+    miningLocalCycleStart: null,
+    miningRecentDrops: [],
     monsterDying: false,
     xardasLineIndex: 0,
     xardasTyping: false,
@@ -47,7 +78,6 @@ const App = (function () {
     huntSwitchAllowedAt: null,
     huntSwitchTimer: null,
     huntSwitchCountdownInterval: null,
-    inMine: false,
     craftingRecipes: [],
     craftTab: "materials",
     ticketUnread: false,
@@ -76,6 +106,7 @@ const App = (function () {
     _fishingTab: "main",
     _fishingBaitExpiresAt: 0,
     _fishingAnglersTimer: null,
+    blacklist: [],
   };
 
   const _featVis = { expedition: false, fishing: false, cooking: false };
@@ -232,6 +263,111 @@ const App = (function () {
     "Legendarny Zielarz",
     "Bóg Zielarstwa",
   ];
+
+  App.MINING_AREAS = [
+    {
+      id: "main",
+      name: "Główna Kopalnia",
+      description:
+        "Najdłużej eksploatowany szyb kopalni Khorinis. Podstawowe surowce w obfitości.",
+      levelReq: 1,
+      cycleDurationMs: 30000,
+      displayName: "głównej kopalni Khorinis",
+      materials: [
+        { type: "ore", itemId: "brylka_rudy", label: "Bryłka Rudy", weight: 4 },
+        {
+          type: "coal",
+          itemId: "brylka_wegla",
+          label: "Bryłka Węgla",
+          weight: 3,
+        },
+        {
+          type: "sulphur",
+          itemId: "brylka_siarki",
+          label: "Bryłka Siarki",
+          weight: 2,
+        },
+        {
+          type: "gold",
+          itemId: "brylka_zlota",
+          label: "Bryłka Złota",
+          weight: 1,
+        },
+      ],
+    },
+    {
+      id: "shaft",
+      name: "Boczny Szyb",
+      description:
+        "Niższy poziom kopalni z bogatymi złożami siarki i żelaza. Wymaga doświadczenia.",
+      levelReq: 20,
+      cycleDurationMs: 30000,
+      displayName: "bocznym szybie kopalni",
+      materials: [
+        {
+          type: "sulphur",
+          itemId: "brylka_siarki",
+          label: "Bryłka Siarki",
+          weight: 1,
+        },
+        {
+          type: "iron",
+          itemId: "brylka_zelaza",
+          label: "Bryłka Żelaza",
+          weight: 1,
+        },
+      ],
+    },
+    {
+      id: "bottom",
+      name: "Dno Kopalni",
+      description:
+        "Najgłębszy i najniebezpieczniejszy poziom. Kryje rzadką czarną rudę i złoto.",
+      levelReq: 35,
+      cycleDurationMs: 30000,
+      displayName: "dnie kopalni",
+      materials: [
+        {
+          type: "black_ore",
+          itemId: "brylka_czarnej_rudy",
+          label: "Bryłka Czarnej Rudy",
+          weight: 1,
+        },
+        {
+          type: "gold",
+          itemId: "brylka_zlota",
+          label: "Bryłka Złota",
+          weight: 1,
+        },
+      ],
+    },
+  ];
+  App.MINING_LEVEL_NAMES = [
+    "Nowicjusz",
+    "Pomocnik",
+    "Wykopywacz",
+    "Kopacz",
+    "Górnik",
+    "Doświadczony Górnik",
+    "Weterański Górnik",
+    "Ekspert",
+    "Mistrz Wydobycia",
+    "Wielki Kopacz",
+    "Legendarny Kret",
+  ];
+  App._miningMaterialNames = {
+    ore: "Ruda",
+    coal: "Węgiel",
+    sulphur: "Siarka",
+    gold: "Złoto",
+    iron: "Żelazo",
+    black_ore: "Czarna Ruda",
+  };
+  App._miningXpTable = [0, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14];
+  App._miningXpNeeded = function (level) {
+    if (level >= 1 && level <= 10) return App._miningXpTable[level];
+    return Math.floor(14 * Math.pow(1.18, level - 10));
+  };
   App.FISHING_LEVEL_NAMES = [
     "",
     "Nowicjusz Wędkarski",
@@ -657,8 +793,13 @@ const App = (function () {
       if (!res.ok) {
         errEl.textContent = data.error || "Błąd logowania";
         errEl.classList.remove("hidden");
+        if (data.locked)
+          errEl.style.cssText =
+            "font-size:0.9rem;font-weight:bold;border-color:#c0392b;background:rgba(139,26,26,0.5)";
+        else errEl.style.cssText = "";
         return;
       }
+      errEl.style.cssText = "";
       localStorage.setItem("mg_token", data.token);
       if (data.userId) localStorage.setItem("mg_userId", data.userId);
       await App.fetchCharacter();
@@ -767,6 +908,7 @@ const App = (function () {
       }
       const data = await res.json();
       App.state.character = data.character || data;
+      App.state.blacklist = App.state.character.blacklist || [];
       App.fixServerTimestamps(App.state.character);
       _featVis.expedition = !!App.state.character.expeditionVisible;
       _featVis.fishing = !!App.state.character.fishingVisible;
@@ -962,7 +1104,20 @@ const App = (function () {
     App.loadEmojis();
     App._checkNewsUnread();
     App._checkPrivacyNotice();
-    App.showSection("hunt");
+    if (_char && _char.activity && _char.activity.type === "mining") {
+      if (_char.activity.remainingMs !== undefined) {
+        var _mnEnterArea =
+          App.MINING_AREAS.find(function (a) {
+            return a.id === (_char.activity.mineId || "main");
+          }) || App.MINING_AREAS[0];
+        App.state.miningLocalCycleStart =
+          Date.now() -
+          (_mnEnterArea.cycleDurationMs - _char.activity.remainingMs);
+      }
+      App.showSection("mine");
+    } else {
+      App.showSection("hunt");
+    }
     if (App.state.rankInterval) clearInterval(App.state.rankInterval);
     App.state.rankInterval = setInterval(function () {
       if (App.state.currentSection === "rank") App.renderRanking(false);
@@ -1003,6 +1158,40 @@ const App = (function () {
       }
       if (
         char.activity &&
+        char.activity.type === "mining" &&
+        App.state.miningLocalCycleStart
+      ) {
+        var _mnId2 = char.activity.mineId || char.activity.mineType || "main";
+        var _mnArea2 =
+          App.MINING_AREAS.find(function (a) {
+            return a.id === _mnId2;
+          }) || App.MINING_AREAS[0];
+        var _mnCycleDur2 = _mnArea2.cycleDurationMs;
+        var _mnElapsed2 = Date.now() - App.state.miningLocalCycleStart;
+        var _mnPct2 = Math.min(
+          100,
+          Math.round((_mnElapsed2 / _mnCycleDur2) * 100),
+        );
+        var _mnRem2 = Math.max(0, _mnCycleDur2 - _mnElapsed2);
+        var _mnActFill = document.querySelector(
+          "#activity-display .mining-cycle-fill",
+        );
+        if (_mnActFill) _mnActFill.style.width = _mnPct2 + "%";
+        var _mnActRem = document.querySelector(
+          "#activity-display .mining-remaining",
+        );
+        if (_mnActRem) _mnActRem.textContent = App.formatDuration(_mnRem2);
+        var _mnCycFill = document.querySelector(
+          "#mine-game-root .mining-cycle-fill",
+        );
+        if (_mnCycFill) _mnCycFill.style.width = _mnPct2 + "%";
+        var _mnCycRem = document.querySelector(
+          "#mine-game-root .mining-remaining",
+        );
+        if (_mnCycRem) _mnCycRem.textContent = App.formatDuration(_mnRem2);
+      }
+      if (
+        char.activity &&
         char.activity.type === "fishing" &&
         App.state._fishingNextCastAt
       ) {
@@ -1027,6 +1216,12 @@ const App = (function () {
           "#fishing-container .fishing-cast-countdown",
         );
         if (_fishCd) _fishCd.textContent = App.formatDuration(_fishRem2);
+      }
+      var _baitCd = document.getElementById("fishing-bait-countdown");
+      if (_baitCd && App.state._fishingBaitExpiresAt) {
+        _baitCd.textContent = App.formatDuration(
+          Math.max(0, App.state._fishingBaitExpiresAt - Date.now()),
+        );
       }
       if (
         char.activity &&
@@ -1350,6 +1545,18 @@ const App = (function () {
       });
       App.state.socket.on("fishing_cast", App.onFishingCast);
       App.state.socket.on("cooking_complete", App.onCookingComplete);
+      App.state.socket.on("achievement_unlocked", function (data) {
+        if (App.state.character) {
+          App.state.character.achievementPoints = data.totalPoints;
+        }
+        App._showAchievementPopup(data);
+        if (App._achState && App._achState.data) {
+          App._achState.data = null;
+        }
+        if (App.state.currentSection === "achievements") {
+          App._loadAchievements();
+        }
+      });
       App.state.socket.on("hunt_interrupted", function (data) {
         var char = App.state.character;
         if (char) char.activity = { type: null };
@@ -1377,9 +1584,6 @@ const App = (function () {
           App.state.currentChatChannel !== "general"
         ) {
           App.state.socket.emit("camp_chat_get_state");
-        }
-        if (App.state.inMine) {
-          App.mineGame.rejoin();
         }
         App._checkMonstrumBlink();
         if (
@@ -1494,6 +1698,12 @@ const App = (function () {
               ? data.newExp
               : (App.state.character.exp || 0) + data.exp;
           App.state.character.level = data.newLevel;
+          if (data.newDutyProgress !== undefined)
+            App.state.character.campDutyProgress = data.newDutyProgress;
+          if (data.newDutyCycles !== undefined)
+            App.state.character.campDutyCycles = data.newDutyCycles;
+          if (data.newCampReputation !== undefined)
+            App.state.character.campReputation = data.newCampReputation;
           if (data.medal && App.state.character.inventory) {
             var _inv = App.state.character.inventory;
             var _medal = _inv.find(function (x) {
@@ -1505,6 +1715,7 @@ const App = (function () {
           App.updateCharacterUI();
         }
         var _warTypeName = data.warType === "napad" ? "Napad" : "Ustawka";
+        var _repLine = " +" + (data.reputation || 1) + " rep";
         if (data.isWinner) {
           App.showNotification(
             "Wygrałeś " +
@@ -1513,15 +1724,30 @@ const App = (function () {
               data.gold +
               "zł, +" +
               data.exp +
-              " EXP, Medal Bitewny",
+              " EXP, +medal" +
+              _repLine,
             "success",
           );
         } else if (data.warType === "napad") {
-          App.showNotification("Twój obóz został napadnięty.", "error");
+          App.showNotification(
+            "Twój obóz został napadnięty. +medal" + _repLine,
+            "error",
+          );
         } else {
           App.showNotification(
-            "Przegrałeś Ustawkę. +" + data.gold + "zł, +" + data.exp + " EXP",
+            "Przegrałeś Ustawkę. +" +
+              data.gold +
+              "zł, +" +
+              data.exp +
+              " EXP, +medal" +
+              _repLine,
             "default",
+          );
+        }
+        if (data.dutyCycleComplete) {
+          App.showNotification(
+            "Przydział obozowy ukończony! +10 rep, nagrody dodano do ekwipunku.",
+            "success",
           );
         }
         if (
@@ -1582,6 +1808,10 @@ const App = (function () {
           if (data.newLearningPoints !== undefined)
             char.learningPoints = data.newLearningPoints;
           char.campReputation = data.newCampReputation;
+          if (data.newDutyProgress !== undefined)
+            char.campDutyProgress = data.newDutyProgress;
+          if (data.newDutyCycles !== undefined)
+            char.campDutyCycles = data.newDutyCycles;
           if (data.inventory) {
             char.inventory = data.inventory;
             if (App.state.currentSection === "bag") App.renderBag();
@@ -1591,6 +1821,12 @@ const App = (function () {
             App.showNotification(
               "Awans na poziom " + char.level + "!",
               "levelup",
+            );
+          }
+          if (data.dutyCycleComplete) {
+            App.showNotification(
+              "Przydział obozowy ukończony! +10 rep, nagrody dodano do ekwipunku.",
+              "success",
             );
           }
         }
@@ -1660,10 +1896,6 @@ const App = (function () {
       });
       App.state.socket.on("title_error", function (data) {
         if (data && data.error) App.showNotification(data.error, "error");
-      });
-      App.state.socket.on("mine_player_title_changed", function (data) {
-        if (!App.mineGame) return;
-        App.mineGame._onPlayerTitleChanged(data);
       });
       App.state.socket.on("supporter_title_granted", function () {
         App.state.titlesData = null;
@@ -1873,7 +2105,7 @@ const App = (function () {
     if (data && data.message && data.visible !== false) {
       el.innerHTML =
         '<div class="admin-banner-inner"><span class="admin-banner-icon">📢</span><span class="admin-banner-text">' +
-        esc(data.message) +
+        escWithLinks(data.message) +
         "</span></div>";
       el.style.display = "block";
     } else {
@@ -1883,12 +2115,25 @@ const App = (function () {
   };
 
   App._weatherData = null;
+  App._weatherForecast = [];
+  App._forecastOpen = false;
   App._weatherTimerInterval = null;
   App._weatherClockOffset = 0;
+
+  App.toggleForecast = function () {
+    App._forecastOpen = !App._forecastOpen;
+    var panel = document.getElementById("weather-forecast-panel");
+    var btn = document.querySelector(".forecast-btn");
+    if (panel)
+      panel.className =
+        "weather-forecast-panel" + (App._forecastOpen ? " open" : "");
+    if (btn) btn.textContent = App._forecastOpen ? "Prognoza ▴" : "Prognoza ▸";
+  };
   App._statSyncPending = false;
 
   App.renderWeatherBar = function (data) {
     App._weatherData = data || null;
+    App._weatherForecast = (data && data.forecast) || [];
     var el = document.getElementById("weather-bar");
     if (!el) return;
     if (!data || !data.id) {
@@ -1907,6 +2152,36 @@ const App = (function () {
       (data.nextChangeAt || 0) - (Date.now() + clockOffset),
     );
     var timerStr = App._formatWeatherTimer(remaining);
+    var forecastHtml = "";
+    if (App._weatherForecast.length > 0) {
+      forecastHtml =
+        '<div id="weather-forecast-panel" class="weather-forecast-panel' +
+        (App._forecastOpen ? " open" : "") +
+        '">';
+      for (var _fi = 0; _fi < App._weatherForecast.length; _fi++) {
+        var _f = App._weatherForecast[_fi];
+        var _fTime = new Date(_f.scheduledAt).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        forecastHtml +=
+          '<div class="weather-forecast-card">' +
+          '<div class="wfc-time">' +
+          esc(_fTime) +
+          "</div>" +
+          '<div class="wfc-icon">' +
+          esc(_f.icon) +
+          "</div>" +
+          '<div class="wfc-name">' +
+          esc(_f.text) +
+          "</div>" +
+          '<div class="wfc-bonus">' +
+          esc(_f.bonus) +
+          "</div>" +
+          "</div>";
+      }
+      forecastHtml += "</div>";
+    }
     el.innerHTML =
       '<div class="weather-bar-inner">' +
       '<span class="weather-bar-icon">' +
@@ -1923,7 +2198,13 @@ const App = (function () {
       '<span class="weather-bar-timer" id="weather-countdown">' +
       timerStr +
       "</span>" +
-      "</div>";
+      (App._weatherForecast.length > 0
+        ? '<button class="forecast-btn" onclick="App.toggleForecast()">' +
+          (App._forecastOpen ? "Prognoza ▴" : "Prognoza ▸") +
+          "</button>"
+        : "") +
+      "</div>" +
+      forecastHtml;
     el.style.display = "block";
     if (App._weatherTimerInterval) clearInterval(App._weatherTimerInterval);
     App._weatherTimerInterval = setInterval(function () {
@@ -1971,11 +2252,26 @@ const App = (function () {
     }
     App._weatherCurrentEffect = (data && data.effect) || null;
     if (!char) return;
-    if (char.activity && char.activity.type === "hunting") {
+    if (App.state.currentSection === "hunt") {
       App.renderMonsters();
     }
     if (App.state.currentSection === "farm") {
       App.renderFarm && App.renderFarm();
+    }
+    if (App.state.currentSection === "cooking") {
+      App.renderCookingView();
+    }
+    if (App.state.currentSection === "fishing") {
+      App.renderFishingView();
+    }
+    if (App.state.currentSection === "guard") {
+      App.renderGuardView();
+    }
+    if (App.state.currentSection === "foraging") {
+      App.renderForagingView();
+    }
+    if (App.state.currentSection === "mine") {
+      App.renderMiningView();
     }
     App.updateCharacterUI(char);
   };
@@ -2161,6 +2457,55 @@ const App = (function () {
       }
       if (App.state.currentSection === "foraging") App.renderForagingView();
     }
+    if (data.miningCycleComplete) {
+      if (data.miningStopped) {
+        App.state.miningLocalCycleStart = null;
+        App.state.miningRecentDrops = [];
+      } else {
+        App.state.miningLocalCycleStart = Date.now();
+      }
+      if (data.miningLevel !== undefined && char)
+        char.miningLevel = data.miningLevel;
+      if (data.miningXp !== undefined && char) char.miningXp = data.miningXp;
+      if (data.mineQuestProgress !== undefined && char)
+        char.mineQuestProgress = data.mineQuestProgress;
+      if (data.miningDrop) {
+        var _mnDropExisting = (char.inventory || []).find(function (x) {
+          return x.itemId === data.miningDrop;
+        });
+        if (_mnDropExisting) {
+          _mnDropExisting.quantity++;
+        } else {
+          char.inventory = char.inventory || [];
+          char.inventory.push({ itemId: data.miningDrop, quantity: 1 });
+        }
+        var _mnGd = App.state.gameData;
+        var _mnItemName =
+          _mnGd && _mnGd.items && _mnGd.items[data.miningDrop]
+            ? _mnGd.items[data.miningDrop].name
+            : data.miningDrop;
+        App.state.miningRecentDrops = App.state.miningRecentDrops || [];
+        App.state.miningRecentDrops.unshift(_mnItemName);
+        if (App.state.miningRecentDrops.length > 8)
+          App.state.miningRecentDrops.length = 8;
+        App.showNotification("Wydobyto: " + _mnItemName + "!", "success");
+        if (App.state.currentSection === "bag") App.renderBag();
+        if (App.state.currentSection === "shop") App.renderShop();
+        if (App.state.currentSection === "alchemy") App.renderAlchemy();
+      }
+      if (data.miningLevelUp) {
+        App.showNotification(
+          "Poziom wydobycia: " +
+            (App.MINING_LEVEL_NAMES[data.miningLevelUp - 1] ||
+              data.miningLevelUp) +
+            "!",
+          "levelup",
+        );
+        App.state.titlesData = null;
+        if (App.state.socket) App.state.socket.emit("titles_get");
+      }
+      if (App.state.currentSection === "mine") App.renderMiningView();
+    }
     if (data.questReady === true || data.guardQuestReady === true) {
       if (App.state.currentSection === "quests") {
         App.renderQuests();
@@ -2199,6 +2544,20 @@ const App = (function () {
             Date.now() - (_ssArea.cycleDurationMs - data.activity.remainingMs);
         } else if (data.activity.cycleStartTime) {
           App.state.foragingLocalCycleStart = data.activity.cycleStartTime;
+        }
+      }
+      if (data.activity && data.activity.type === "mining") {
+        var _ssMnId = data.activity.mineId || data.activity.mineType || "main";
+        var _ssMnArea =
+          App.MINING_AREAS.find(function (a) {
+            return a.id === _ssMnId;
+          }) || App.MINING_AREAS[0];
+        if (data.activity.remainingMs !== undefined) {
+          App.state.miningLocalCycleStart =
+            Date.now() -
+            (_ssMnArea.cycleDurationMs - data.activity.remainingMs);
+        } else if (data.activity.cycleStartTime) {
+          App.state.miningLocalCycleStart = data.activity.cycleStartTime;
         }
       }
       if (data.activity && data.activity.type === "fishing") {
@@ -2291,6 +2650,10 @@ const App = (function () {
       char.equippedTitle = data.equippedTitle;
     if (data.equippedTitle2 !== undefined)
       char.equippedTitle2 = data.equippedTitle2;
+    if (data.blacklist !== undefined) {
+      App.state.blacklist = data.blacklist;
+      if (App.state.currentSection === "options") App._updateBlacklistList();
+    }
     App.updateCharacterUI(char);
     if (data.offlineEvents && data.offlineEvents.length > 0)
       App.showOfflineSummary(data.offlineEvents);
@@ -2456,9 +2819,6 @@ const App = (function () {
     if (App.state.currentSection === "prison" && name !== "prison") {
       if (App.state.socket) App.state.socket.emit("prison_leave");
     }
-    if (App.state.currentSection === "mine" && name !== "mine") {
-      App.mineGame.pause();
-    }
     if (App.state.currentSection === "cinema" && name !== "cinema") {
       if (App._cinemaJoined && App.state.socket)
         App.state.socket.emit("cinema:tab_inactive");
@@ -2502,6 +2862,7 @@ const App = (function () {
       "camp",
       "forum",
       "cinema",
+      "achievements",
     ].forEach((s) => {
       const sec = document.getElementById("section-" + s);
       if (sec) sec.classList.toggle("hidden", s !== name);
@@ -2528,7 +2889,7 @@ const App = (function () {
     }
     if (name === "cooking") App.renderCookingView();
     if (name === "mine") {
-      App.mineGame.enter();
+      App.renderMiningView();
       App.renderMineLootBtn();
       var _mpb = document.getElementById("mine-potion-bar");
       if (_mpb)
@@ -2548,6 +2909,7 @@ const App = (function () {
     }
     if (name === "rank") App.renderRanking(true);
     if (name === "titles") App.renderTitles();
+    if (name === "achievements") App.renderAchievements();
     if (name === "daily") App.renderDailyReward();
     if (name === "options") App.renderOptions();
     if (name === "prison") App.renderPrison();
@@ -2587,8 +2949,7 @@ const App = (function () {
   };
 
   App.leaveMine = function () {
-    App.mineGame.leave();
-    App.mineGame.enter();
+    App.stopMining();
   };
 
   App.renderActivityDisplay = function () {
@@ -2734,18 +3095,31 @@ const App = (function () {
         "</span></div>" +
         "</div>";
     } else if (activity.type === "mining") {
-      var mineDispNames = {
-        main: "głównej kopalni Khorinis",
-        shaft: "bocznym szybie kopalni",
-        bottom: "dna kopalni",
-      };
-      var mineDisp = mineDispNames[activity.mineType] || "kopalni Khorinis";
+      var _mnActId = activity.mineId || activity.mineType || "main";
+      var _mnActArea =
+        App.MINING_AREAS.find(function (a) {
+          return a.id === _mnActId;
+        }) || App.MINING_AREAS[0];
+      var _mnActCycleDur = _mnActArea.cycleDurationMs;
+      var _mnActElapsed = App.state.miningLocalCycleStart
+        ? Date.now() - App.state.miningLocalCycleStart
+        : 0;
+      var _mnActPct = Math.min(
+        100,
+        Math.round((_mnActElapsed / _mnActCycleDur) * 100),
+      );
+      var _mnActRem = Math.max(0, _mnActCycleDur - _mnActElapsed);
       div.innerHTML =
         '<div class="guard-scene char-sprite guarding">' +
-        '<div class="guard-title">⛏ Wydobywasz w ' +
-        mineDisp +
+        '<div class="guard-title">⛏ ' +
+        esc(_mnActArea.name) +
         "</div>" +
-        '<div class="guard-sub">Wydobycie działa w tle. Możesz zamknąć przeglądarkę.</div>' +
+        '<div class="foraging-progress-bar"><div class="foraging-progress-fill mining-cycle-fill" style="width:' +
+        _mnActPct +
+        '%"></div></div>' +
+        '<div class="guard-sub">Następna próba za: <span class="mining-remaining">' +
+        App.formatDuration(_mnActRem) +
+        "</span></div>" +
         "</div>";
     } else if (activity.type === "cooking" && activity.cookEndTime) {
       var ckRec =
@@ -3000,6 +3374,29 @@ const App = (function () {
     const char = App.state.character;
     const monsters = App.state.gameData.monsters;
     grid.innerHTML = "";
+    var _huntWx = App._weatherCurrentEffect;
+    var _huntWxBanner = document.getElementById("hunt-weather-banner");
+    if (_huntWxBanner) {
+      var _huntWxText = "";
+      if (_huntWx && _huntWx.type === "hunt_exp_pct")
+        _huntWxText =
+          "Pogoda: <strong>+" +
+          _huntWx.value +
+          "% doświadczenia z polowania</strong>";
+      else if (_huntWx && _huntWx.type === "hunt_loot_pct")
+        _huntWxText =
+          "Pogoda: <strong>+" + _huntWx.value + "% łupów z potworów</strong>";
+      else if (_huntWx && _huntWx.type === "hunt_damage")
+        _huntWxText = "Pogoda: <strong>+" + _huntWx.value + " obrażeń</strong>";
+      else if (_huntWx && _huntWx.type === "hunt_defense")
+        _huntWxText =
+          "Pogoda: <strong>+" + _huntWx.value + " do obrony</strong>";
+      else if (_huntWx && _huntWx.type === "hunt_speed")
+        _huntWxText =
+          "Pogoda: <strong>Czas odpoczynku po zabiciu potwora skrócony o 1.5s</strong>";
+      _huntWxBanner.innerHTML = _huntWxText;
+      _huntWxBanner.style.display = _huntWxText ? "block" : "none";
+    }
     const switchCooldownMs = App.state.huntSwitchAllowedAt
       ? App.state.huntSwitchAllowedAt - Date.now()
       : 0;
@@ -3060,7 +3457,9 @@ const App = (function () {
       var _mTropiciel = !!(char && char.skills && char.skills.tropiciel);
       var _mEffDmg = _mHunter ? m.hp + 1 : _mDmg;
       var _mTicksToKill = Math.ceil(m.hp / _mEffDmg);
-      var _mDeadTime = _mTropiciel ? 5500 : 7000;
+      var _mWxSpeedBonus =
+        _huntWx && _huntWx.type === "hunt_speed" ? _huntWx.value : 0;
+      var _mDeadTime = (_mTropiciel ? 5500 : 7000) - _mWxSpeedBonus * 1500;
       var _mTimePerKill = _mTicksToKill * 1500 + _mDeadTime;
       var _mXp10 = !!(
         App.state.campData &&
@@ -3069,8 +3468,11 @@ const App = (function () {
         App.state.campData[App.state.myCampId].bonus &&
         App.state.campData[App.state.myCampId].bonus.type === "xp10"
       );
+      var _mWxExpPct =
+        _huntWx && _huntWx.type === "hunt_exp_pct" ? _huntWx.value / 100 : 0;
       var _mXpHr = Math.round(
-        (m.exp * (_mXp10 ? 1.1 : 1) * 3600000) / _mTimePerKill,
+        (m.exp * (_mXp10 ? 1.1 : 1) * (1 + _mWxExpPct) * 3600000) /
+          _mTimePerKill,
       );
       var _mGoldPerKill = 0;
       var _dropItemsMap =
@@ -3129,17 +3531,6 @@ const App = (function () {
   };
 
   App.startHunt = function (monsterId) {
-    if (App.state.inMine) {
-      App.showConfirm(
-        "Opuścić kopalnię?",
-        "Rozpoczęcie polowania wymaga wyjścia z kopalni. Kontynuować?",
-        function () {
-          App.mineGame.leave();
-          App.doStartHunt(monsterId, true);
-        },
-      );
-      return;
-    }
     const char = App.state.character;
     const _arenaActive = char && char.arenaState && char.arenaState.active;
     if (_arenaActive) {
@@ -3301,14 +3692,21 @@ const App = (function () {
         App.state.campData[App.state.myCampId].bonus.type === "guard30"
           ? 1.3
           : 1;
-      const earned = Math.floor(paidHours * guardRate * _g30);
+      const _gWx = App._weatherCurrentEffect;
+      const _gWxPct =
+        _gWx && _gWx.type === "guard_gold_pct" ? _gWx.value / 100 : 0;
+      const earned = Math.floor(paidHours * guardRate * _g30 * (1 + _gWxPct));
       const earnedEl = document.getElementById("guard-earned");
       if (earnedEl) earnedEl.textContent = earned;
       const bonusLine = document.getElementById("guard-bonus-line");
       if (bonusLine) {
-        if (_g30 > 1) {
+        var _bonusParts = [];
+        if (_g30 > 1) _bonusParts.push("✦ Bonus obozu: +30% złota z warty");
+        if (_gWxPct > 0)
+          _bonusParts.push("✦ Pogoda: +" + _gWxPct * 100 + "% złota z warty");
+        if (_bonusParts.length > 0) {
           bonusLine.style.display = "block";
-          bonusLine.textContent = "✦ Aktywny bonus obozu: +30% złota z warty";
+          bonusLine.textContent = _bonusParts.join("  ");
         } else {
           bonusLine.style.display = "none";
         }
@@ -3376,21 +3774,31 @@ const App = (function () {
       App.state.campData[App.state.myCampId].bonus.type === "guard30"
         ? 1.3
         : 1;
+    const _gWxS = App._weatherCurrentEffect;
+    const _gWxPctS =
+      _gWxS && _gWxS.type === "guard_gold_pct" ? _gWxS.value / 100 : 0;
     const effGuardRate =
       _g30s === 1 ? guardRate : Math.floor(guardRate * _g30s);
     if (lbl) lbl.textContent = h;
     if (rateEl) rateEl.textContent = effGuardRate;
-    if (tot) tot.textContent = Math.floor(h * guardRate * _g30s);
+    if (tot)
+      tot.textContent = Math.floor(h * guardRate * _g30s * (1 + _gWxPctS));
     const setupBonusLine = document.getElementById("guard-setup-bonus-line");
     if (setupBonusLine) {
-      if (_g30s > 1) {
+      var _sBonusParts = [];
+      if (_g30s > 1)
+        _sBonusParts.push(
+          "✦ Bonus obozu: +30% złota z warty (bazowa stawka: " +
+            guardRate +
+            " → " +
+            effGuardRate +
+            " złota/h)",
+        );
+      if (_gWxPctS > 0)
+        _sBonusParts.push("✦ Pogoda: +" + _gWxPctS * 100 + "% złota z warty");
+      if (_sBonusParts.length > 0) {
         setupBonusLine.style.display = "block";
-        setupBonusLine.textContent =
-          "✦ Aktywny bonus obozu: +30% złota z warty (bazowa stawka: " +
-          guardRate +
-          " → " +
-          effGuardRate +
-          " złota/h)";
+        setupBonusLine.textContent = _sBonusParts.join("  ");
       } else {
         setupBonusLine.style.display = "none";
       }
@@ -3398,17 +3806,6 @@ const App = (function () {
   };
 
   App.startGuard = function () {
-    if (App.state.inMine) {
-      App.showConfirm(
-        "Opuścić kopalnię?",
-        "Rozpoczęcie warty wymaga wyjścia z kopalni. Kontynuować?",
-        function () {
-          App.mineGame.leave();
-          App.doStartGuard(true);
-        },
-      );
-      return;
-    }
     const char = App.state.character;
     const _arenaActive = char && char.arenaState && char.arenaState.active;
     if (_arenaActive) {
@@ -6746,11 +7143,11 @@ const App = (function () {
               item.itemId +
               "')\">Zjedz</button>"
             : "") +
-          (isScroll && char.level < 50
+          (isScroll && char.level < 60
             ? '<button class="btn btn-xs btn-primary" onclick="App.useScroll()">Użyj</button>'
             : "") +
-          (isScroll && char.level >= 50
-            ? '<span class="inv-scroll-nouse">Tylko poz. &lt;50</span>'
+          (isScroll && char.level >= 60
+            ? '<span class="inv-scroll-nouse">Tylko poz. &lt;60</span>'
             : "") +
           (!isPotion && !isCookingDish && !isScroll && !isNoSell && sellP > 0
             ? '<input type="number" id="sq-' +
@@ -7156,9 +7553,10 @@ const App = (function () {
       })() +
       (function () {
         var sfxVol = Math.round(App.sounds.getVolume() * 100);
+        var achVol = Math.round(App.sounds.getAchVolume() * 100);
         return (
           '<div class="options-group" style="margin-top:16px">' +
-          '<div class="options-group-title">Głośność dźwięków w grze (powiadomienia itp.)</div>' +
+          '<div class="options-group-title">Głośność dźwięków w grze</div>' +
           '<div class="option-desc" style="margin-bottom:12px">Dźwięki powiadomień: gotowość aktywności, pojawienie się monstrum, wezwanie do walki itp. Ustawienie jest zapamiętywane na tym urządzeniu.</div>' +
           '<div class="music-vol-row">' +
           '<span class="music-vol-label-txt">Głośność</span>' +
@@ -7170,10 +7568,186 @@ const App = (function () {
           "%</span>" +
           '<button class="btn btn-secondary btn-sm music-btn" onclick="App.sounds.playTest()" style="margin-left:8px;white-space:nowrap">Testuj dźwięk</button>' +
           "</div>" +
+          "</div>" +
+          '<div class="options-group" style="margin-top:16px">' +
+          '<div class="options-group-title">Głośność dźwięku osiągnięć</div>' +
+          '<div class="option-desc" style="margin-bottom:12px">Dźwięk odtwarzany przy odblokowaniu osiągnięcia. Niezależny od pozostałych dźwięków gry.</div>' +
+          '<div class="music-vol-row">' +
+          '<span class="music-vol-label-txt">Głośność</span>' +
+          '<input type="range" id="ach-vol-slider" class="music-vol-slider" min="0" max="100" value="' +
+          achVol +
+          "\" oninput=\"App.sounds.setAchVolume(this.value/100);document.getElementById('ach-vol-label').textContent=this.value+'%'\">" +
+          '<span id="ach-vol-label" class="music-vol-pct">' +
+          achVol +
+          "%</span>" +
+          '<button class="btn btn-secondary btn-sm music-btn" onclick="App.sounds.playAchievementTest()" style="margin-left:8px;white-space:nowrap">Testuj dźwięk</button>' +
+          "</div>" +
           "</div>"
         );
       })() +
+      App._renderBlacklistSection() +
       "</div></div>";
+  };
+
+  App._renderBlacklistSection = function () {
+    var bl = App.state.blacklist || [];
+    var listHtml =
+      bl.length === 0
+        ? '<div style="color:var(--text3);font-size:0.82rem;padding:6px 0">Lista jest pusta.</div>'
+        : bl
+            .map(function (name) {
+              return (
+                '<div style="display:flex;align-items:center;justify-content:space-between;padding:5px 8px;background:var(--bg3);border-radius:3px;margin-bottom:4px">' +
+                "<span style=\"font-family:'Cinzel',serif;font-size:0.85rem;color:var(--text)\">" +
+                esc(name) +
+                "</span>" +
+                '<button class="btn btn-danger btn-sm" onclick=\'App.blacklistRemove(' +
+                JSON.stringify(name) +
+                ')\' style="padding:2px 10px;font-size:0.78rem">Usuń</button>' +
+                "</div>"
+              );
+            })
+            .join("");
+    return (
+      '<div class="options-group" style="margin-top:16px">' +
+      '<div class="options-group-title">Czarna lista</div>' +
+      '<div class="option-desc" style="margin-bottom:10px">Wiadomości graczy z czarnej listy nie będą wyświetlane na czacie (wiadomości, rzuty kością, emotki).</div>' +
+      '<div style="display:flex;gap:8px;align-items:center;max-width:400px;margin-bottom:8px">' +
+      '<input type="text" id="blacklist-name-input" placeholder="Nazwa postaci" maxlength="25" autocomplete="off" style="flex:1;background:var(--bg3);border:1px solid var(--border);border-radius:3px;color:var(--text);padding:8px 12px;font-size:0.85rem" onkeydown="if(event.key===\'Enter\')App.blacklistAdd()">' +
+      '<button class="btn btn-secondary btn-sm" onclick="App.blacklistAdd()" style="white-space:nowrap">Dodaj</button>' +
+      "</div>" +
+      '<div id="blacklist-msg" style="font-size:0.8rem;min-height:18px;margin-bottom:8px"></div>' +
+      '<div id="blacklist-list">' +
+      listHtml +
+      "</div>" +
+      "</div>"
+    );
+  };
+
+  App._applyBlacklistToChat = function (charName) {
+    var chatEl = document.getElementById("tavern-chat-messages");
+    if (!chatEl) return;
+    var lc = charName.toLowerCase();
+    var removed = 0;
+    var lines = chatEl.querySelectorAll(".tav-msg-line");
+    lines.forEach(function (line) {
+      var nameEl = line.querySelector(".tav-name");
+      if (nameEl && nameEl.textContent.toLowerCase() === lc) {
+        line.remove();
+        removed++;
+        return;
+      }
+      var diceEl = line.querySelector(".tav-dice-name");
+      if (diceEl && diceEl.textContent.toLowerCase() === lc) {
+        line.remove();
+        removed++;
+        return;
+      }
+      var wEl = line.querySelector("[data-whisper-name]");
+      if (
+        wEl &&
+        wEl.dataset.whisperName &&
+        wEl.dataset.whisperName.toLowerCase() === lc
+      ) {
+        if (line.textContent.indexOf("→ Ty") !== -1) {
+          line.remove();
+          removed++;
+        }
+      }
+    });
+    if (removed > 0 && chatEl.querySelectorAll(".tav-msg-line").length === 0) {
+      chatEl.innerHTML =
+        '<div style="color:var(--text3);font-size:0.8rem;padding:6px 0">Brak wiadomości.</div>';
+    }
+  };
+
+  App._updateBlacklistList = function () {
+    var listEl = document.getElementById("blacklist-list");
+    if (!listEl) return;
+    var bl = App.state.blacklist || [];
+    if (bl.length === 0) {
+      listEl.innerHTML =
+        '<div style="color:var(--text3);font-size:0.82rem;padding:6px 0">Lista jest pusta.</div>';
+      return;
+    }
+    listEl.innerHTML = bl
+      .map(function (name) {
+        return (
+          '<div style="display:flex;align-items:center;justify-content:space-between;padding:5px 8px;background:var(--bg3);border-radius:3px;margin-bottom:4px">' +
+          "<span style=\"font-family:'Cinzel',serif;font-size:0.85rem;color:var(--text)\">" +
+          esc(name) +
+          "</span>" +
+          '<button class="btn btn-danger btn-sm" onclick=\'App.blacklistRemove(' +
+          JSON.stringify(name) +
+          ')\' style="padding:2px 10px;font-size:0.78rem">Usuń</button>' +
+          "</div>"
+        );
+      })
+      .join("");
+  };
+
+  App.blacklistAdd = async function () {
+    var inp = document.getElementById("blacklist-name-input");
+    var msgEl = document.getElementById("blacklist-msg");
+    if (!inp || !msgEl) return;
+    var charName = inp.value.trim();
+    msgEl.style.color = "var(--red2)";
+    if (!charName) {
+      msgEl.textContent = "Podaj nazwę postaci.";
+      return;
+    }
+    var token = localStorage.getItem("mg_token");
+    var addedName = null;
+    try {
+      var res = await fetch("/api/game/blacklist/add", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ charName: charName }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        msgEl.textContent = data.error || "Błąd.";
+        return;
+      }
+      App.state.blacklist = data.blacklist;
+      addedName = data.blacklist[data.blacklist.length - 1];
+      inp.value = "";
+      msgEl.style.color = "var(--green2)";
+      msgEl.textContent = "Dodano do czarnej listy.";
+      App._updateBlacklistList();
+    } catch (e) {
+      msgEl.textContent = "Błąd połączenia.";
+    }
+    if (addedName) App._applyBlacklistToChat(addedName);
+  };
+
+  App.blacklistRemove = async function (charName) {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/game/blacklist/remove", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ charName: charName }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd podczas usuwania.", "error");
+        return;
+      }
+      App.state.blacklist = data.blacklist;
+      App._updateBlacklistList();
+      if (App.state.currentChatChannel === "general")
+        App.renderTavernMessages();
+      else App.renderActiveChatMessages();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
   };
 
   App.changePassword = async function () {
@@ -7919,6 +8493,357 @@ const App = (function () {
     socket.emit("title_set", { titleId: titleId, slot: slot || 1 });
   };
 
+  App._achState = {
+    tab: "achievements",
+    category: "all",
+    data: null,
+    ranking: null,
+  };
+
+  App._loadAchievements = async function () {
+    try {
+      var token = localStorage.getItem("mg_token");
+      var res = await fetch("/api/achievements", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!res.ok) throw new Error("http " + res.status);
+      var data = await res.json();
+      App._achState.data = data;
+      App._renderAchievementsUI();
+    } catch (e) {
+      var c = document.getElementById("achievements-container");
+      if (c)
+        c.innerHTML =
+          '<div style="color:var(--text3);padding:16px">Błąd ładowania osiągnięć.</div>';
+    }
+  };
+
+  App._loadAchRanking = async function () {
+    try {
+      var res = await fetch("/api/achievements/ranking");
+      if (!res.ok) throw new Error("http " + res.status);
+      var data = await res.json();
+      App._achState.ranking = data.ranking || [];
+      App._renderAchievementsUI();
+    } catch (e) {
+      App._achState.ranking = [];
+      App._renderAchievementsUI();
+    }
+  };
+
+  App.renderAchievements = function () {
+    var c = document.getElementById("achievements-container");
+    if (!c) return;
+    c.innerHTML =
+      '<div style="color:var(--text3);padding:16px">Ładowanie…</div>';
+    if (App._achState.tab === "achievements" || App._achState.tab === "stats") {
+      App._loadAchievements();
+    } else {
+      App._loadAchRanking();
+    }
+  };
+
+  App._achSetTab = function (tab) {
+    App._achState.tab = tab;
+    if (tab === "ranking") {
+      App._achState.ranking = null;
+      App._renderAchievementsUI();
+      App._loadAchRanking();
+    } else {
+      if (!App._achState.data) App._loadAchievements();
+      else App._renderAchievementsUI();
+    }
+  };
+
+  App._achSetCategory = function (cat) {
+    App._achState.category = cat;
+    App._renderAchievementsUI();
+  };
+
+  App._renderAchievementsUI = function () {
+    var c = document.getElementById("achievements-container");
+    if (!c) return;
+    var tab = App._achState.tab;
+    var tabs =
+      '<div class="ach-tabs">' +
+      ["achievements", "stats", "ranking"]
+        .map(function (t) {
+          var labels = {
+            achievements: "🏆 Osiągnięcia",
+            stats: "📊 Statystyki",
+            ranking: "🥇 Ranking",
+          };
+          return (
+            '<button class="ach-tab-btn' +
+            (tab === t ? " active" : "") +
+            '" onclick="App._achSetTab(\'' +
+            t +
+            "')\">" +
+            labels[t] +
+            "</button>"
+          );
+        })
+        .join("") +
+      "</div>";
+
+    if (tab === "ranking") {
+      var rows = App._achState.ranking;
+      if (!rows) {
+        c.innerHTML =
+          tabs +
+          '<div style="padding:16px;color:var(--text3)">Ładowanie…</div>';
+        return;
+      }
+      if (rows.length === 0) {
+        c.innerHTML =
+          tabs +
+          '<div style="padding:16px;color:var(--text3)">Brak graczy z osiągnięciami.</div>';
+        return;
+      }
+      var rankHtml =
+        '<table class="ach-ranking-table"><thead><tr><th>#</th><th>Gracz</th><th>Punkty</th><th>Odbl.</th></tr></thead><tbody>' +
+        rows
+          .map(function (r, i) {
+            var medal =
+              i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1 + ".";
+            return (
+              "<tr><td>" +
+              medal +
+              "</td><td>" +
+              esc(r.name) +
+              "</td><td><strong>" +
+              r.points +
+              "</strong></td><td>" +
+              r.unlocked +
+              "</td></tr>"
+            );
+          })
+          .join("") +
+        "</tbody></table>";
+      c.innerHTML = tabs + rankHtml;
+      return;
+    }
+
+    var d = App._achState.data;
+    if (!d) {
+      c.innerHTML =
+        tabs + '<div style="padding:16px;color:var(--text3)">Ładowanie…</div>';
+      return;
+    }
+
+    var char = App.state.character;
+    var totalPoints = d.totalPoints || 0;
+    var achievements = d.achievements || [];
+    var unlockedCount = achievements.filter(function (a) {
+      return a.unlocked;
+    }).length;
+
+    if (tab === "stats") {
+      var stats = d.stats || {};
+      var statLabels = {
+        player_level: "⭐ Poziom postaci",
+        kills_total: "⚔ Zabójstwa",
+        guard_hours: "🛡 Godziny warty",
+        arena_quests_completed: "🏟 Zadania areny",
+        guard_quests_completed: "🛡 Zadania wartownicze",
+        expeditions_completed: "🗺 Ukończone wyprawy",
+        foraging_items: "🌿 Zbierane przedmioty",
+        mining_cycles: "⛏ Cykle wydobycia",
+        dishes_cooked: "🍳 Ugotowane dania",
+        potions_brewed: "⚗ Warzone mikstury",
+        gold_spent: "💰 Wydane złoto",
+        fish_caught: "🎣 Złowione ryby",
+        rare_fish_caught: "✨ Rzadkie ryby",
+        species_discovered: "📖 Odkryte gatunki",
+        quests_completed: "📜 Zadania główne",
+        daily_quests_completed: "🌅 Zadania dzienne",
+      };
+      var statsHtml =
+        '<div class="ach-stats-grid">' +
+        Object.keys(statLabels)
+          .map(function (k) {
+            var val =
+              k === "player_level"
+                ? (char && char.level) || stats[k] || 0
+                : stats[k] || 0;
+            return (
+              '<div class="ach-stat-card"><div class="ach-stat-label">' +
+              statLabels[k] +
+              '</div><div class="ach-stat-val">' +
+              val +
+              "</div></div>"
+            );
+          })
+          .join("") +
+        "</div>";
+      c.innerHTML =
+        tabs +
+        '<div class="ach-summary"><span>🏆 ' +
+        totalPoints +
+        " pkt</span> <span>• " +
+        unlockedCount +
+        "/" +
+        achievements.length +
+        " odblokowanych</span></div>" +
+        statsHtml;
+      return;
+    }
+
+    var cats = d.categories || {};
+    var activeCat = App._achState.category;
+    var catBtns =
+      '<div class="ach-cats">' +
+      '<button class="ach-cat-btn' +
+      (activeCat === "all" ? " active" : "") +
+      '" onclick="App._achSetCategory(\'all\')">Wszystkie</button>' +
+      Object.keys(cats)
+        .map(function (k) {
+          var cat = cats[k];
+          return (
+            '<button class="ach-cat-btn' +
+            (activeCat === k ? " active" : "") +
+            '" onclick="App._achSetCategory(\'' +
+            k +
+            "')\">" +
+            cat.icon +
+            " " +
+            cat.name +
+            "</button>"
+          );
+        })
+        .join("") +
+      "</div>";
+
+    var filtered =
+      activeCat === "all"
+        ? achievements
+        : achievements.filter(function (a) {
+            return a.category === activeCat;
+          });
+    var unlocked = filtered.filter(function (a) {
+      return a.unlocked;
+    });
+    var locked = filtered.filter(function (a) {
+      return !a.unlocked;
+    });
+    var sorted = unlocked.concat(locked);
+
+    var cards = sorted
+      .map(function (a) {
+        var pct = a.total > 0 ? Math.round((100 * a.progress) / a.total) : 0;
+        var cardCls =
+          "ach-card" +
+          (a.unlocked ? " ach-card-unlocked" : "") +
+          (a.rare ? " ach-card-rare" : "");
+        var dateLine = a.unlocked
+          ? '<div class="ach-date">' +
+            new Date(a.unlockedAt).toLocaleDateString("pl-PL") +
+            "</div>"
+          : "";
+        var progressBar = !a.unlocked
+          ? '<div class="ach-progress-wrap"><div class="ach-progress-bar" style="width:' +
+            pct +
+            '%"></div></div><div class="ach-progress-lbl">' +
+            a.progress +
+            "/" +
+            a.total +
+            "</div>"
+          : "";
+        var globalLbl =
+          '<div class="ach-global">' + a.globalUnlocks + " graczy</div>";
+        return (
+          '<div class="' +
+          cardCls +
+          '">' +
+          '<div class="ach-card-icon">' +
+          esc(a.icon) +
+          "</div>" +
+          '<div class="ach-card-body">' +
+          '<div class="ach-card-name">' +
+          esc(a.name) +
+          (a.rare ? ' <span class="ach-rare-badge">⭐ rzadkie</span>' : "") +
+          "</div>" +
+          '<div class="ach-card-desc">' +
+          esc(a.description) +
+          "</div>" +
+          progressBar +
+          dateLine +
+          globalLbl +
+          "</div>" +
+          '<div class="ach-card-pts">' +
+          a.points +
+          " pkt</div>" +
+          "</div>"
+        );
+      })
+      .join("");
+
+    var summary =
+      '<div class="ach-summary"><span>🏆 ' +
+      totalPoints +
+      " pkt</span> <span>• " +
+      unlockedCount +
+      "/" +
+      achievements.length +
+      " odblokowanych</span></div>";
+    c.innerHTML =
+      tabs + summary + catBtns + '<div class="ach-list">' + cards + "</div>";
+  };
+
+  App._achPopupQueue = [];
+  App._achPopupBusy = false;
+
+  App._drainAchPopupQueue = function () {
+    if (App._achPopupQueue.length > 0) {
+      setTimeout(function () {
+        App._achPopupBusy = false;
+        App._showAchievementPopup(App._achPopupQueue.shift());
+      }, 2500);
+    } else {
+      App._achPopupBusy = false;
+    }
+  };
+
+  App._showAchievementPopup = function (ach) {
+    if (App._achPopupBusy) {
+      App._achPopupQueue.push(ach);
+      return;
+    }
+    App._achPopupBusy = true;
+    var popup = document.createElement("div");
+    popup.id = "ach-popup";
+    popup.innerHTML =
+      '<div class="ach-popup-inner">' +
+      '<div class="ach-popup-label">Osiągnięcie odblokowane</div>' +
+      '<div class="ach-popup-icon">' +
+      esc(ach.icon || "🏆") +
+      "</div>" +
+      '<div class="ach-popup-name">' +
+      esc(ach.name) +
+      "</div>" +
+      '<div class="ach-popup-desc">' +
+      esc(ach.description) +
+      "</div>" +
+      '<div class="ach-popup-pts">+' +
+      ach.points +
+      " pkt osiągnięć</div>" +
+      "</div>";
+    document.body.appendChild(popup);
+    App.sounds.playAchievement("NEW_CHAPTER.WAV");
+    setTimeout(function () {
+      requestAnimationFrame(function () {
+        popup.classList.add("ach-popup-visible");
+      });
+    }, 10);
+    setTimeout(function () {
+      popup.classList.remove("ach-popup-visible");
+      setTimeout(function () {
+        if (popup.parentNode) popup.parentNode.removeChild(popup);
+        App._drainAchPopupQueue();
+      }, 500);
+    }, 5000);
+  };
+
   App.setRankTab = function (tab) {
     App.state.rankTab = tab;
     var btnGen = document.getElementById("rank-tab-btn-general");
@@ -7991,11 +8916,15 @@ const App = (function () {
                 ? "foraging"
                 : p.activityType === "brewing"
                   ? "brewing"
-                  : p.activityType === "mine"
+                  : p.activityType === "mining"
                     ? "mine"
-                    : p.activityType === "arena"
-                      ? "arena"
-                      : "null";
+                    : p.activityType === "fishing"
+                      ? "fishing"
+                      : p.activityType === "cooking"
+                        ? "cooking"
+                        : p.activityType === "arena"
+                          ? "arena"
+                          : "null";
         var actLabel =
           p.activityType === "hunting"
             ? "Polowanie"
@@ -8005,11 +8934,15 @@ const App = (function () {
                 ? "Zbieractwo"
                 : p.activityType === "brewing"
                   ? "Warzenie"
-                  : p.activityType === "mine"
+                  : p.activityType === "mining"
                     ? "Kopalnia"
-                    : p.activityType === "arena"
-                      ? "Arena"
-                      : "Bezczynny";
+                    : p.activityType === "fishing"
+                      ? "Wędkarstwo"
+                      : p.activityType === "cooking"
+                        ? "Gotowanie"
+                        : p.activityType === "arena"
+                          ? "Arena"
+                          : "Bezczynny";
         var rClass =
           gi === 0 ? "rank-1" : gi === 1 ? "rank-2" : gi === 2 ? "rank-3" : "";
         var nameColor =
@@ -8162,7 +9095,7 @@ const App = (function () {
           p.campId && MINE_CAMP_COLORS[p.campId]
             ? MINE_CAMP_COLORS[p.campId]
             : "var(--gold)";
-        var actHtml = p.isInMine
+        var actHtml = p.isMining
           ? '<span class="activity-dot mine"></span>W kopalni'
           : '<span style="color:var(--text3)">Poza kopalnią</span>';
         return (
@@ -8722,7 +9655,12 @@ const App = (function () {
       );
       if (!_ok) return;
     }
-    if (App.state.inMine) App.mineGame.leave();
+    if (
+      App.state.character &&
+      App.state.character.activity &&
+      App.state.character.activity.type === "mining"
+    )
+      App.stopMining();
     var token = localStorage.getItem("mg_token");
     try {
       var res = await fetch("/api/game/arena/enter", {
@@ -9303,6 +10241,7 @@ const App = (function () {
   App.showNotification = function (msg, type) {
     const container = document.getElementById("notifications");
     if (!container) return;
+    if (type === "levelup") App.sounds.play("LEVELUP.WAV");
     const el = document.createElement("div");
     el.className =
       "notification " +
@@ -9390,10 +10329,22 @@ const App = (function () {
             "Wydobyto " +
             esc(ev.found) +
             " bryłk" +
-            (ev.found === 1 ? "ę" : "i") +
+            (ev.found === 1 ? "ę" : ev.found < 5 ? "i" : "ek") +
             " " +
             (_mn[ev.materialType] || ev.materialType) +
             " podczas nieobecności.";
+        } else if (ev.type === "mining_levelup") {
+          icon = "⛏";
+          msg =
+            "Osiągnąłeś poziom " +
+            esc(ev.miningLevel) +
+            " wydobycia — " +
+            esc(
+              App.MINING_LEVEL_NAMES[
+                Math.min(ev.miningLevel - 1, App.MINING_LEVEL_NAMES.length - 1)
+              ] || "",
+            ) +
+            "!";
         } else if (ev.type === "fishing") {
           icon = "🎣";
           var _newSp = (ev.newSpecies || []).length;
@@ -9960,6 +10911,9 @@ const App = (function () {
       ? Math.max(0, char.activeEffects.foragingPotion.expiresAt - Date.now())
       : 0;
     var kleptomanBonus = char && char.skills && char.skills.kleptoman ? 1 : 0;
+    var _wxForage = App._weatherCurrentEffect;
+    var _wxForageExp =
+      _wxForage && _wxForage.type === "forage_exp" ? _wxForage.value : 0;
 
     var levelHeader =
       '<div class="foraging-level-header">' +
@@ -10032,11 +10986,16 @@ const App = (function () {
         (activity.totalFound || 0) +
         "</strong></span>" +
         "<span>XP/cykl: <strong>" +
-        (activeArea.xpPerCycle + kleptomanBonus) +
+        (activeArea.xpPerCycle + kleptomanBonus + _wxForageExp) +
         (kleptomanBonus
           ? ' <span style="color:var(--gold);font-size:0.8em">(+' +
             kleptomanBonus +
             ")</span>"
+          : "") +
+        (_wxForageExp
+          ? ' <span style="color:#4ab04a;font-size:0.8em">(+' +
+            _wxForageExp +
+            " pogoda)</span>"
           : "") +
         "</strong></span>" +
         "</div>" +
@@ -10124,17 +11083,6 @@ const App = (function () {
 
   App.startForaging = function (areaId) {
     if (!areaId) return;
-    if (App.state.inMine) {
-      App.showConfirm(
-        "Opuścić kopalnię?",
-        "Rozpoczęcie zbieractwa wymaga wyjścia z kopalni. Kontynuować?",
-        function () {
-          App.mineGame.leave();
-          App.doStartForaging(areaId, true);
-        },
-      );
-      return;
-    }
     var char = App.state.character;
     var _arenaActive = char && char.arenaState && char.arenaState.active;
     if (_arenaActive) {
@@ -10330,7 +11278,7 @@ const App = (function () {
       if (mPill) mPill.style.display = "none";
       App.showNotification("Efekt Mikstury Kopacza wygasł.", "default");
       if (App.state.currentSection === "alchemy") App.renderAlchemy();
-      if (App.state.inMine) App.mineGame.refreshSkillInfo();
+      if (App.state.currentSection === "mine") App.renderMiningView();
     }
     if (data.effectType === "beliarPrayer" && char.activeEffects) {
       delete char.activeEffects.beliarPrayer;
@@ -10594,6 +11542,7 @@ const App = (function () {
       App.fixServerTimestamps(App.state.character);
       App.updateCharacterUI(App.state.character);
       App.renderCrafting();
+      App.sounds.play("ANVILHIT01.WAV");
       App.showNotification(
         "Wytworzono: " + (data.crafted || "przedmiot") + "!",
         "success",
@@ -10850,17 +11799,6 @@ const App = (function () {
   App.startBrewing = async function (potionId) {
     var char = App.state.character;
     if (!char) return;
-    if (App.state.inMine) {
-      App.showConfirm(
-        "Opuścić kopalnię?",
-        "Rozpoczęcie warzenia wymaga wyjścia z kopalni. Kontynuować?",
-        function () {
-          App.mineGame.leave();
-          App.doStartBrewing(potionId, true);
-        },
-      );
-      return;
-    }
     var _arenaActive = char && char.arenaState && char.arenaState.active;
     if (_arenaActive) {
       App.showNotification(
@@ -10981,9 +11919,9 @@ const App = (function () {
   App.useScroll = async function () {
     const char = App.state.character;
     if (!char) return;
-    if (char.level >= 50) {
+    if (char.level >= 60) {
       App.showNotification(
-        "Tylko postacie poniżej poziomu 50 mogą używać Prastarego Zwoju",
+        "Tylko postacie poniżej poziomu 60 mogą używać Prastarego Zwoju",
         "error",
       );
       return;
@@ -11080,7 +12018,7 @@ const App = (function () {
             App.formatDuration(Math.max(0, effect.expiresAt - Date.now())),
           "levelup",
         );
-        if (App.state.inMine) App.mineGame.refreshSkillInfo();
+        if (App.state.currentSection === "mine") App.renderMiningView();
       } else if (effect.type === "foragingPotion") {
         App.showNotification(
           "Wywar Zielarza aktywny! Pozostało: " +
@@ -11168,7 +12106,7 @@ const App = (function () {
             App.formatDuration(Math.max(0, effect.expiresAt - Date.now())),
           "levelup",
         );
-        if (App.state.inMine) App.mineGame.refreshSkillInfo();
+        if (App.state.currentSection === "mine") App.renderMiningView();
       } else if (effect.type === "foragingPotion") {
         App.showNotification(
           "Wywar Zielarza aktywny! Pozostało: " +
@@ -11387,6 +12325,23 @@ const App = (function () {
           App.formatDuration(act.cookEndTime - now) +
           "</button>",
       );
+    }
+    if (act.type === "mining" && App.state.miningLocalCycleStart) {
+      var _mnChipId = act.mineId || act.mineType || "main";
+      var _mnChipArea =
+        App.MINING_AREAS.find(function (a) {
+          return a.id === _mnChipId;
+        }) || App.MINING_AREAS[0];
+      var _mnChipRem = Math.max(
+        0,
+        _mnChipArea.cycleDurationMs - (now - App.state.miningLocalCycleStart),
+      );
+      if (_mnChipRem > 0)
+        chips.push(
+          '<button class="activity-timer-chip" onclick="App.showSection(\'mine\')" style="cursor:pointer">⛏ Kopalnia: ' +
+            App.formatDuration(_mnChipRem) +
+            "</button>",
+        );
     }
     var _myCampId =
       App.state.myCampId || (App.state.isBanita ? "bandit" : null);
@@ -11622,6 +12577,17 @@ const App = (function () {
     App._applyTavernChatVisibility();
   };
 
+  App._isBlacklisted = function (charName) {
+    if (!charName) return false;
+    var bl = App.state.blacklist;
+    if (!bl || !bl.length) return false;
+    var lc = charName.toLowerCase();
+    for (var i = 0; i < bl.length; i++) {
+      if (typeof bl[i] === "string" && bl[i].toLowerCase() === lc) return true;
+    }
+    return false;
+  };
+
   App.renderTavernMessages = function () {
     var chatEl = document.getElementById("tavern-chat-messages");
     if (!chatEl) return;
@@ -11632,6 +12598,11 @@ const App = (function () {
           return (a.timestamp || 0) - (b.timestamp || 0);
         })
       : msgs;
+    allMsgs = allMsgs.filter(function (m) {
+      if (m.type === "system") return true;
+      if (m.type === "whisper") return !App._isBlacklisted(m.fromName);
+      return !App._isBlacklisted(m.charName);
+    });
     if (!allMsgs.length) {
       chatEl.innerHTML =
         '<div style="color:var(--text3);font-size:0.8rem;padding:6px 0">Brak wiadomości.</div>';
@@ -11862,16 +12833,17 @@ const App = (function () {
 
   App.onWhisperReceived = function (data) {
     if (!data) return;
-    App.state.tavernWhispers = App.state.tavernWhispers || [];
-    App.state.tavernWhispers.push(data);
-    if (App.state.tavernWhispers.length > 100)
-      App.state.tavernWhispers = App.state.tavernWhispers.slice(-100);
-    App._saveWhispers();
     var myName = App.state.character && App.state.character.name;
     var isSender =
       myName &&
       data.fromName &&
       data.fromName.toLowerCase() === myName.toLowerCase();
+    if (!isSender && App._isBlacklisted(data.fromName)) return;
+    App.state.tavernWhispers = App.state.tavernWhispers || [];
+    App.state.tavernWhispers.push(data);
+    if (App.state.tavernWhispers.length > 100)
+      App.state.tavernWhispers = App.state.tavernWhispers.slice(-100);
+    App._saveWhispers();
     if (!isSender) {
       App.showNotification(
         "[Szept] " + data.fromName + ": " + data.text.slice(0, 60),
@@ -11955,6 +12927,8 @@ const App = (function () {
 
   App.onTavernMessage = function (data) {
     if (!data || !data.msg) return;
+    var m = data.msg;
+    if (m.type !== "system" && App._isBlacklisted(m.charName)) return;
     App.state.tavernMessages.push(data.msg);
     if (App.state.tavernMessages.length > 300) {
       App.state.tavernMessages = App.state.tavernMessages.slice(-300);
@@ -11973,7 +12947,6 @@ const App = (function () {
     }
     var wasAtBottom =
       chatEl.scrollTop + chatEl.clientHeight >= chatEl.scrollHeight - 10;
-    var m = data.msg;
     var line = document.createElement("div");
     if (m.type === "system") {
       line.className = "tav-msg-line";
@@ -12341,8 +13314,11 @@ const App = (function () {
     var chatEl = document.getElementById("tavern-chat-messages");
     if (!chatEl) return;
     var ch = App.state.currentChatChannel;
-    var msgs =
-      ch === "general" ? App.state.tavernMessages : App.state.campMessages;
+    if (ch === "general") {
+      App.renderTavernMessages();
+      return;
+    }
+    var msgs = App.state.campMessages;
     var ranks =
       ch === "general"
         ? App.state.tavernRanks || {}
@@ -12352,7 +13328,17 @@ const App = (function () {
         '<div style="color:var(--text3);font-size:0.8rem;padding:6px 0">Brak wiadomości.</div>';
       return;
     }
-    chatEl.innerHTML = msgs
+    var filtered = msgs.filter(function (m) {
+      if (m.type === "system") return true;
+      if (m.type === "whisper") return !App._isBlacklisted(m.fromName);
+      return !App._isBlacklisted(m.charName);
+    });
+    if (!filtered.length) {
+      chatEl.innerHTML =
+        '<div style="color:var(--text3);font-size:0.8rem;padding:6px 0">Brak wiadomości.</div>';
+      return;
+    }
+    chatEl.innerHTML = filtered
       .map(function (m) {
         return App._renderChatLine(m, ranks);
       })
@@ -12370,6 +13356,8 @@ const App = (function () {
 
   App.onCampMessage = function (data) {
     if (!data || !data.msg) return;
+    if (data.msg.type !== "system" && App._isBlacklisted(data.msg.charName))
+      return;
     App.state.campMessages.push(data.msg);
     if (App.state.campMessages.length > 300)
       App.state.campMessages = App.state.campMessages.slice(-300);
@@ -12524,1022 +13512,416 @@ const App = (function () {
     }, 1000);
   };
 
-  App.mineGame = (function () {
-    var socket = null;
-    var canvas = null,
-      ctx = null;
-    var state = null;
-    var skillInfo = null;
-    var lastTickTime = 0;
-    var rafId = null;
-    var lastMoveSent = 0;
-    var entered = false;
-    var mineType = "main";
-    var targetMaterialType = null;
-    var autoActive = false;
-    var startMiningSent = false;
-    var _visibilityBound = null;
+  App.renderMiningView = function () {
+    var s = App.state;
+    var char = s.character;
+    var el = document.getElementById("mine-game-root");
+    if (!el || !char) return;
+    var level = char.miningLevel || 1;
+    var xp = char.miningXp || 0;
+    var xpNeeded = App._miningXpNeeded(level);
+    var xpPct =
+      xpNeeded > 0 ? Math.min(100, Math.round((xp / xpNeeded) * 100)) : 100;
+    var levelName =
+      App.MINING_LEVEL_NAMES[
+        Math.min(level - 1, App.MINING_LEVEL_NAMES.length - 1)
+      ] || "Górnik";
+    var activity = char.activity;
+    var isMining = activity && activity.type === "mining";
+    var activeMineId = isMining
+      ? activity.mineId || activity.mineType || "main"
+      : null;
 
-    var VIRT_W = 800,
-      VIRT_H = 500;
-    var VEIN_R = 18;
-    var SPEED = 140;
-    var MINING_DURATION_MS = 30000;
+    var activeEffects = char.activeEffects || {};
+    var hasMinerPotion = !!(
+      activeEffects.minerPotion &&
+      activeEffects.minerPotion.expiresAt > Date.now()
+    );
 
-    var MINE_MATERIAL_TYPES = {
-      main: ["ore", "gold", "sulphur", "coal"],
-      shaft: ["sulphur", "iron"],
-      bottom: ["black_ore", "gold"],
-    };
+    var successBase = Math.min(0.9, 0.1 + (level - 1) * 0.005);
+    var potionBonus = hasMinerPotion ? 0.1 : 0;
+    var weatherEff = App._weatherCurrentEffect;
+    var weatherBonus =
+      weatherEff && weatherEff.type === "mine_yield_pct"
+        ? weatherEff.value / 100
+        : 0;
+    var _baseRd = Math.round(successBase * 100);
+    var _wxRd = Math.round(weatherBonus * 100);
+    var _potRd = Math.round(potionBonus * 100);
+    var _totalRd = Math.min(90, _baseRd + _wxRd + _potRd);
 
-    var MATERIAL_BTN_LABELS = {
-      ore: "⛏ Ruda",
-      gold: "✨ Złoto",
-      sulphur: "🔥 Siarka",
-      coal: "◼ Węgiel",
-      iron: "🔩 Żelazo",
-      black_ore: "🖤 Czarna ruda",
-    };
+    var html = '<div class="mining-panel">';
 
-    var MATERIAL_NAMES_PL = {
-      ore: "rudy",
-      gold: "złota",
-      sulphur: "siarki",
-      coal: "węgla",
-      iron: "żelaza",
-      black_ore: "czarnej rudy",
-    };
-
-    var bgImage = (function () {
-      var img = new Image();
-      img.src = "/kopalnia_podloga.png";
-      return img;
-    })();
-
-    var VEIN_MATERIAL_COLORS = {
-      ore: { small: "#1e3a7a", normal: "#2356b8", rich: "#2e78e8" },
-      gold: { small: "#7a5a00", normal: "#b88a00", rich: "#e8c020" },
-      sulphur: { small: "#5a3a00", normal: "#a06000", rich: "#e08820" },
-      coal: { small: "#282828", normal: "#404040", rich: "#5a5a5a" },
-      iron: { small: "#5a2a0a", normal: "#8b4010", rich: "#c05a18" },
-      black_ore: { small: "#1a0a2a", normal: "#2e0f4a", rich: "#4a1870" },
-    };
-    var VEIN_LABELS = {
-      ore: {
-        small: "Małe złoże rudy",
-        normal: "Złoże rudy",
-        rich: "Bogate złoże rudy",
-      },
-      gold: {
-        small: "Małe złoże złota",
-        normal: "Złoże złota",
-        rich: "Bogate złoże złota",
-      },
-      sulphur: {
-        small: "Małe złoże siarki",
-        normal: "Złoże siarki",
-        rich: "Bogate złoże siarki",
-      },
-      coal: {
-        small: "Małe złoże węgla",
-        normal: "Złoże węgla",
-        rich: "Bogate złoże węgla",
-      },
-      iron: {
-        small: "Małe złoże żelaza",
-        normal: "Złoże żelaza",
-        rich: "Bogate złoże żelaza",
-      },
-      black_ore: {
-        small: "Małe złoże czarnej rudy",
-        normal: "Złoże czarnej rudy",
-        rich: "Bogate złoże czarnej rudy",
-      },
-    };
-
-    var toastMsg = "",
-      toastUntil = 0;
-    var bgTickInterval = null;
-
-    function _root() {
-      return document.getElementById("mine-game-root");
+    html += '<div class="mining-header">';
+    html +=
+      '<div class="mining-title"><span class="mining-icon">⛏</span> Kopalnia Khorinis</div>';
+    html += '<div class="mining-skill-row">';
+    html += '<span class="mining-level-badge">Poz. ' + level + "</span>";
+    html += '<span class="mining-level-name">' + levelName + "</span>";
+    html +=
+      '<span class="mining-success-rate">Szansa sukcesu: <b>' +
+      _totalRd +
+      "%</b></span>";
+    html += "</div>";
+    if (weatherBonus > 0 || potionBonus > 0) {
+      html += '<div class="mining-bonus-row">';
+      html +=
+        '<span class="mining-bonus-chip mining-bonus-base">Baza: ' +
+        _baseRd +
+        "%</span>";
+      if (weatherBonus > 0)
+        html +=
+          '<span class="mining-bonus-chip mining-bonus-weather">⛏ Pogoda: +' +
+          _wxRd +
+          "%</span>";
+      if (potionBonus > 0)
+        html +=
+          '<span class="mining-bonus-chip mining-bonus-potion">⚗ Eliksir: +' +
+          _potRd +
+          "%</span>";
+      html +=
+        '<span class="mining-bonus-chip mining-bonus-total">Łącznie: ' +
+        _totalRd +
+        "%</span>";
+      html += "</div>";
     }
+    html += '<div class="skill-xp-bar-wrap">';
+    html +=
+      '<div class="skill-xp-bar mining-xp-fill" style="width:' +
+      xpPct +
+      '%"></div>';
+    html += "</div>";
+    html +=
+      '<div class="mining-xp-label">' + xp + " / " + xpNeeded + " XP</div>";
+    html += "</div>";
 
-    function _buildLobbyHTML() {
-      var mLevel =
-        (App.state.character && App.state.character.miningLevel) || 1;
-      var skillLine = "";
-      if (skillInfo) {
-        skillLine =
-          '<div class="mine-skill-info">Wydobywanie: Poz. <strong>' +
-          skillInfo.miningLevel +
-          "</strong> | EXP: <strong>" +
-          skillInfo.miningXp +
-          "/" +
-          skillInfo.miningXpNeeded +
-          "</strong> | Szansa: <strong>" +
-          skillInfo.chance +
-          "%</strong></div>";
-      }
-      var shaftOk = mLevel >= 20;
-      var bottomOk = mLevel >= 35;
-      return (
-        '<div class="mine-lobby">' +
-        '<div class="mine-lobby-title">⛏ Kopalnia w Khorinis</div>' +
-        skillLine +
-        '<div class="mine-lobby-btns">' +
-        '<div class="mine-lobby-entry">' +
-        '<button class="btn btn-primary" onclick="App.mineGame._doEnter(\'main\')">⛏ Wejdź do głównej kopalni</button>' +
-        '<div class="mine-lobby-desc">Ruda · Złoto · Siarka · Węgiel</div>' +
-        "</div>" +
-        '<div class="mine-lobby-entry">' +
-        '<button class="btn btn-primary" ' +
-        (shaftOk ? "" : "disabled") +
-        " onclick=\"App.mineGame._doEnter('shaft')\">" +
-        (shaftOk ? "⛏" : "🔒") +
-        " Wejdź do bocznego szybu kopalni</button>" +
-        '<div class="mine-lobby-desc' +
-        (shaftOk ? "" : " mine-lobby-locked") +
-        '">Siarka · Żelazo' +
-        (shaftOk
-          ? ""
-          : " — wymagany poziom wydobycia 20 (masz: " + mLevel + ")") +
-        "</div>" +
-        "</div>" +
-        '<div class="mine-lobby-entry">' +
-        '<button class="btn btn-primary" ' +
-        (bottomOk ? "" : "disabled") +
-        " onclick=\"App.mineGame._doEnter('bottom')\">" +
-        (bottomOk ? "⛏" : "🔒") +
-        " Zejdź na dno kopalni</button>" +
-        '<div class="mine-lobby-desc' +
-        (bottomOk ? "" : " mine-lobby-locked") +
-        '">Czarna ruda · Złoto' +
-        (bottomOk
-          ? ""
-          : " — wymagany poziom wydobycia 35 (masz: " + mLevel + ")") +
-        "</div>" +
-        "</div>" +
-        "</div>" +
-        "</div>"
+    if (hasMinerPotion) {
+      var mRemain = Math.max(
+        0,
+        activeEffects.minerPotion.expiresAt - Date.now(),
       );
+      html +=
+        '<div class="mining-potion-active">⚗ Eliksir górnika aktywny (' +
+        App.formatDuration(mRemain) +
+        ") +10% szansy</div>";
+    }
+    if (weatherBonus > 0) {
+      var _mWxData = App._weatherData;
+      var _mWxIcon = _mWxData ? _mWxData.icon : "⛏";
+      var _mWxText = _mWxData ? _mWxData.text : "";
+      html += '<div class="mining-weather-banner">';
+      html += '<div class="mining-wb-icon">' + _mWxIcon + "</div>";
+      html += '<div class="mining-wb-body">';
+      html += '<div class="mining-wb-title">Premia pogodowa na wydobycie</div>';
+      html += '<div class="mining-wb-name">' + esc(_mWxText) + "</div>";
+      html +=
+        '<div class="mining-wb-effect">Każda próba wydobycia ma o <b>+' +
+        _wxRd +
+        "%</b> większą szansę sukcesu</div>";
+      html += "</div>";
+      html += '<div class="mining-wb-pct">+' + _wxRd + "%</div>";
+      html += "</div>";
     }
 
-    function _buildAutoPanel() {
-      var types = MINE_MATERIAL_TYPES[mineType] || [];
-      var html = '<div class="mine-auto-target-btns">';
-      types.forEach(function (t) {
-        var isSel = targetMaterialType === t;
-        var dis = autoActive ? " disabled" : "";
+    html += '<div class="mining-areas-grid">';
+    App.MINING_AREAS.forEach(function (area) {
+      var unlocked = level >= area.levelReq;
+      var isActive = activeMineId === area.id;
+      var cls =
+        "mining-area-card" +
+        (isActive ? " mining-area-active" : "") +
+        (unlocked ? "" : " mining-area-locked");
+      html += '<div class="' + cls + '">';
+      html += '<div class="mining-area-name">' + area.name + "</div>";
+      if (!unlocked) {
         html +=
-          '<button class="btn mine-target-btn' +
-          (isSel ? " mine-target-btn-active" : "") +
-          '"' +
-          dis +
-          " onclick=\"App.mineGame.selectMaterial('" +
-          t +
-          "')\">" +
-          (MATERIAL_BTN_LABELS[t] || t) +
-          "</button>";
-      });
-      if (types.length > 1) {
-        var isAllSel = targetMaterialType === "all";
-        var disAll = autoActive ? " disabled" : "";
-        html +=
-          '<button class="btn mine-target-btn' +
-          (isAllSel ? " mine-target-btn-active" : "") +
-          '"' +
-          disAll +
-          " onclick=\"App.mineGame.selectMaterial('all')\">🔄 Wszystkie</button>";
-      }
-      html += '</div><div class="mine-auto-actions">';
-      if (!autoActive) {
-        html +=
-          '<button class="btn btn-primary mine-auto-start-btn"' +
-          (targetMaterialType ? "" : " disabled") +
-          ' onclick="App.mineGame.startAuto()">▶ Rozpocznij wydobycie</button>';
+          '<div class="mining-area-req">Wymaga poziomu ' +
+          area.levelReq +
+          "</div>";
       } else {
+        html += '<div class="mining-area-mats">';
+        area.materials.forEach(function (m) {
+          html +=
+            '<span class="mining-mat-pill">' +
+            m.itemId.replace("brylka_", "").replace(/_/g, " ") +
+            "</span>";
+        });
+        html += "</div>";
+        html += '<div class="mining-area-chance-row">';
+        html += '<span class="mining-area-chance-label">Szansa:</span>';
+        html += '<span class="mining-area-chance-val">' + _totalRd + "%</span>";
+        if (weatherBonus > 0)
+          html +=
+            '<span class="mining-area-chance-wx">⛏ +' +
+            _wxRd +
+            "% pogoda</span>";
+        html += "</div>";
+      }
+      if (isActive) {
+        var _mnTarget = activity.targetMaterial || null;
+        var _mnStopEach = !!activity.stopAfterOne;
+        html += '<div class="mining-active-box">';
+        html += '<div style="margin-bottom:8px">';
         html +=
-          '<button class="btn btn-danger mine-auto-start-btn" onclick="App.mineGame.stopAuto()">⏹ Zakończ wydobycie</button>';
+          '<div style="font-size:11px;color:var(--text2);margin-bottom:5px;letter-spacing:.5px;text-transform:uppercase">Cel wydobycia</div>';
+        html += '<div style="display:flex;flex-wrap:wrap;gap:5px">';
+        html +=
+          '<button onclick="App.setMiningTarget(null)" style="padding:3px 10px;border-radius:12px;border:1px solid ' +
+          (!_mnTarget ? "var(--gold)" : "rgba(255,255,255,.2)") +
+          ";background:" +
+          (!_mnTarget ? "rgba(200,168,75,.18)" : "transparent") +
+          ";color:" +
+          (!_mnTarget ? "var(--gold)" : "var(--text2)") +
+          ';font-size:12px;cursor:pointer">Wszystkie</button>';
+        area.materials.forEach(function (m) {
+          var mName = App._miningMaterialNames[m.type] || m.type;
+          var sel = _mnTarget === m.type;
+          html +=
+            "<button onclick=\"App.setMiningTarget('" +
+            m.type +
+            '\')" style="padding:3px 10px;border-radius:12px;border:1px solid ' +
+            (sel ? "var(--gold)" : "rgba(255,255,255,.2)") +
+            ";background:" +
+            (sel ? "rgba(200,168,75,.18)" : "transparent") +
+            ";color:" +
+            (sel ? "var(--gold)" : "var(--text2)") +
+            ';font-size:12px;cursor:pointer">' +
+            mName +
+            "</button>";
+        });
+        html += "</div>";
+        html +=
+          '<label style="display:flex;align-items:center;gap:6px;margin-top:7px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox"' +
+          (_mnStopEach ? " checked" : "") +
+          ' onchange="App.setMiningStopAfterOne(this.checked)" style="accent-color:var(--gold)"> Zatrzymaj po pierwszym znalezisku</label>';
+        html += "</div>";
+        html += '<div class="mining-cycle-bar-wrap">';
+        html +=
+          '<div class="mining-cycle-fill" id="mining-cycle-fill-' +
+          area.id +
+          '"></div>';
+        html += "</div>";
+        html +=
+          '<div class="mining-remaining" id="mining-remaining-' +
+          area.id +
+          '">...</div>';
+        html +=
+          '<button class="btn btn-danger mining-stop-btn" onclick="App.stopMining()">⏹ Zakończ wydobycie</button>';
+        html += "</div>";
+      } else if (unlocked) {
+        html +=
+          '<button class="btn btn-primary mining-start-btn" onclick="App.startMining(\'' +
+          area.id +
+          "')\">⛏ Rozpocznij wydobycie</button>";
       }
       html += "</div>";
-      var statusMsg = "";
-      if (!targetMaterialType) {
-        statusMsg = "Wybierz złoże aby rozpocząć";
-      } else if (!autoActive) {
-        var _matLabel =
-          targetMaterialType === "all"
-            ? "wszystkich surowców"
-            : MATERIAL_NAMES_PL[targetMaterialType] || targetMaterialType;
-        statusMsg =
-          "Cel: <strong>" +
-          _matLabel +
-          "</strong> — kliknij Rozpocznij wydobycie";
-      } else {
-        var me = _me();
-        if (me && me.miningVeinId) {
-          statusMsg = '<strong style="color:#ffd700">⛏ Kopanie…</strong>';
-        } else if (startMiningSent) {
-          statusMsg = '<span style="color:#aad4ff">⛏ Zaczynam kopanie…</span>';
-        } else {
-          var tv =
-            me && state
-              ? _nearestVeinOfType(me.x, me.y, targetMaterialType)
-              : null;
-          statusMsg = tv
-            ? '<span style="color:#aad4ff">→ Idę do złoża…</span>'
-            : '<span style="color:#888">⏳ Czekam na pojawienie się złoża…</span>';
-        }
-      }
-      html += '<div class="mine-auto-status">' + statusMsg + "</div>";
-      return html;
+    });
+    html += "</div>";
+
+    if (isMining && s.miningRecentDrops && s.miningRecentDrops.length > 0) {
+      html += '<div class="mining-drops-section">';
+      html += '<div class="mining-drops-title">Ostatnie znaleziska:</div>';
+      html += '<div class="mining-drops-list">';
+      s.miningRecentDrops.slice(0, 8).forEach(function (d) {
+        html += '<span class="mining-drop-badge">+1 ' + d + "</span>";
+      });
+      html += "</div></div>";
     }
 
-    function _buildGameHTML() {
-      return (
-        '<div class="mine-root">' +
-        '<div class="mine-hud-bar"><span class="mine-hud-info" id="mine-hud-info"></span></div>' +
-        '<div class="mine-canvas-wrap" id="mine-canvas-wrap"><canvas id="mine-canvas" width="800" height="500"></canvas><div class="mine-result-toast" id="mine-toast" style="opacity:0"></div></div>' +
-        '<div class="mine-auto-panel" id="mine-auto-panel">' +
-        _buildAutoPanel() +
-        "</div>" +
-        '<div class="mine-leave-bar"><button class="btn btn-secondary" onclick="App.leaveMine()">⬅ Opuść kopalnię</button></div>' +
-        "</div>"
+    if (!isMining) {
+      var inv = char.inventory || [];
+      var mineItemIds = [
+        "brylka_rudy",
+        "brylka_wegla",
+        "brylka_siarki",
+        "brylka_zlota",
+        "brylka_zelaza",
+        "brylka_czarnej_rudy",
+      ];
+      var invMineItems = inv.filter(function (x) {
+        return mineItemIds.indexOf(x.itemId) !== -1 && x.quantity > 0;
+      });
+      if (invMineItems.length > 0) {
+        html += '<div class="mining-drops-section">';
+        html += '<div class="mining-drops-title">Twoje zapasy:</div>';
+        html += '<div class="mining-drops-list">';
+        invMineItems.forEach(function (x) {
+          var label = x.itemId.replace("brylka_", "").replace(/_/g, " ");
+          html +=
+            '<span class="mining-drop-badge">' +
+            x.quantity +
+            "x " +
+            label +
+            "</span>";
+        });
+        html += "</div></div>";
+      }
+    }
+
+    html += "</div>";
+    el.innerHTML = html;
+  };
+
+  App.startMining = async function (mineId) {
+    var char = App.state.character;
+    var act = char && char.activity;
+    if (act && act.type && act.type !== "mining") {
+      var names = {
+        foraging: "zbieractwo",
+        fishing: "wędkarstwo",
+        brewing: "warzenie",
+        guard: "wartę",
+        hunting: "polowanie",
+        cooking: "gotowanie",
+      };
+      var actName = names[act.type] || act.type;
+      var ok = await App.showConfirmAsync(
+        "Przerywasz aktywność",
+        "Aktualnie trwa " + actName + ". Przerwać i rozpocząć wydobycie?",
       );
+      if (ok) App.doStartMining(mineId, true);
+      return;
     }
+    App.doStartMining(mineId, false);
+  };
 
-    function _updateAutoUI() {
-      var panel = document.getElementById("mine-auto-panel");
-      if (panel) panel.innerHTML = _buildAutoPanel();
-    }
-
-    function enter() {
-      var root = _root();
-      if (!root) return;
-      socket = App.state.socket;
-      if (!socket) {
-        root.innerHTML = '<p style="color:var(--text3)">Brak połączenia.</p>';
-        return;
-      }
-      if (entered) {
-        if (bgTickInterval) {
-          clearInterval(bgTickInterval);
-          bgTickInterval = null;
-        }
-        startMiningSent = false;
-        root.innerHTML = _buildGameHTML();
-        _attachCanvas();
-        socket.emit("mine_request_sync");
-        return;
-      }
-      root.innerHTML = _buildLobbyHTML();
-    }
-
-    function _doEnter(type) {
-      var char = App.state.character;
-      var _arenaActive = char && char.arenaState && char.arenaState.active;
-      if (_arenaActive) {
-        App.showNotification(
-          "Jesteś na arenie. Zaczekaj na jej zakończenie.",
-          "error",
-        );
-        return;
-      }
-      if (
-        char &&
-        char.activity &&
-        char.activity.type &&
-        char.activity.type !== "mining"
-      ) {
-        var actLabels = {
+  App.doStartMining = async function (mineId, force) {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/game/mining/start", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mineId: mineId, force: !!force }),
+      });
+      var data = await res.json();
+      if (res.status === 409 && data.code === "activity_active") {
+        var _aL = {
           hunting: "polowanie",
           guard: "wartę",
           foraging: "zbieractwo",
           brewing: "warzenie mikstury",
           fishing: "wędkowanie",
           cooking: "gotowanie",
+          mining: "wydobycie (inny szyb)",
         };
-        var actLabel = actLabels[char.activity.type] || char.activity.type;
-        var extra =
-          char.activity.type === "brewing"
-            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
-            : char.activity.type === "cooking"
-              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
-              : "";
-        App.showConfirm(
-          "Wejść do kopalni?",
-          "Wejście do kopalni przerwie aktualną " +
-            actLabel +
-            "." +
-            extra +
-            " Kontynuować?",
-          function () {
-            _doEnterNow(type, true);
-          },
+        var _ok = await App.showConfirmAsync(
+          "Twoja postać jest zajęta",
+          "Aktualnie trwa " +
+            (_aL[data.currentActivity] || "inna aktywność") +
+            ". Przerwać i rozpocząć wydobycie?",
+        );
+        if (_ok) App.doStartMining(mineId, true);
+        return;
+      }
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd startu wydobycia.", "error");
+        return;
+      }
+      var char = App.state.character;
+      if (data.character) {
+        App.state.character = data.character;
+        char = data.character;
+      }
+      var cycleDurationMs = 30000;
+      App.MINING_AREAS.forEach(function (a) {
+        if (a.id === mineId) cycleDurationMs = a.cycleDurationMs;
+      });
+      var _remMs =
+        data.character &&
+        data.character.activity &&
+        data.character.activity.remainingMs != null
+          ? data.character.activity.remainingMs
+          : cycleDurationMs;
+      App.state.miningLocalCycleStart = Date.now() - (cycleDurationMs - _remMs);
+      App.state.miningRecentDrops = [];
+      App.sounds.play("PICKORE_02.WAV");
+      App.renderMiningView();
+      App.renderActivityDisplay();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
+  App.stopMining = async function () {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/game/mining/stop", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(
+          data.error || "Błąd zatrzymania wydobycia.",
+          "error",
         );
         return;
       }
-      _doEnterNow(type);
-    }
-
-    function _doEnterNow(type, force) {
-      mineType = type || "main";
-      targetMaterialType = null;
-      autoActive = false;
-      startMiningSent = false;
-      socket = App.state.socket;
-      if (!socket) return;
-      var root = _root();
-      if (root) {
-        root.innerHTML = _buildGameHTML();
-        _attachCanvas();
-      }
-      entered = true;
-      App.state.inMine = true;
-      if (_visibilityBound)
-        document.removeEventListener("visibilitychange", _visibilityBound);
-      _visibilityBound = function () {
-        if (!entered) return;
-        if (document.visibilityState === "hidden") {
-          if (rafId) {
-            cancelAnimationFrame(rafId);
-            rafId = null;
-            canvas = null;
-            ctx = null;
-          }
-          if (autoActive && socket) _startBgTick();
-        } else {
-          if (bgTickInterval) {
-            clearInterval(bgTickInterval);
-            bgTickInterval = null;
-          }
-          if (App.state.currentSection === "mine") _attachCanvas();
-        }
-      };
-      document.addEventListener("visibilitychange", _visibilityBound);
-      socket.once("mine_activity_conflict", function (conflictData) {
-        var _aL2 = {
-          hunting: "polowanie",
-          guard: "wartę",
-          foraging: "zbieractwo",
-          brewing: "warzenie mikstury",
-        };
-        var _ex2 =
-          conflictData.currentActivity === "brewing"
-            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
-            : "";
-        App.showConfirmAsync(
-          "Twoja postać jest zajęta",
-          "Aktualnie trwa " +
-            (_aL2[conflictData.currentActivity] || "inna aktywność") +
-            ". Wejście do kopalni ją przerwie." +
-            _ex2 +
-            " Kontynuować?",
-        ).then(function (ok) {
-          if (ok)
-            socket.emit("mine_enter", { mineType: mineType, force: true });
-          else App.mineGame.leave();
-        });
-      });
-      socket.emit("mine_enter", { mineType: mineType, force: !!force });
-      socket.on("mine_state", _onState);
-      socket.on("mine_player_joined", _onPlayerJoined);
-      socket.on("mine_player_left", _onPlayerLeft);
-      socket.on("mine_players_moved", _onPlayersMoved);
-      socket.on("mine_mining_started", _onMiningStarted);
-      socket.on("mine_mining_cancelled", _onMiningCancelled);
-      socket.on("mine_result", _onResult);
-      socket.on("mine_vein_update", _onVeinUpdate);
-      socket.on("mine_vein_spawned", _onVeinSpawned);
-      socket.on("mine_error", _onMineError);
-      socket.on("mine_skill_info", _onSkillInfo);
-      socket.on("mine_restore_material", _onRestoreMaterial);
-      socket.on("mine_offline_results", _onOfflineResults);
-    }
-
-    function _attachCanvas() {
-      canvas = document.getElementById("mine-canvas");
-      if (!canvas) return;
-      ctx = canvas.getContext("2d");
-      lastTickTime = performance.now();
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(_loop);
-    }
-
-    function _startBgTick() {
-      if (bgTickInterval) return;
-      bgTickInterval = setInterval(function () {
-        if (!socket || !entered || !autoActive) {
-          clearInterval(bgTickInterval);
-          bgTickInterval = null;
-          return;
-        }
-        _tick(0.1);
-      }, 100);
-    }
-
-    function pause() {
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      canvas = null;
-      ctx = null;
-      startMiningSent = false;
-      if (entered && autoActive && socket) _startBgTick();
-    }
-
-    function leave() {
-      if (bgTickInterval) {
-        clearInterval(bgTickInterval);
-        bgTickInterval = null;
-      }
-      if (_visibilityBound) {
-        document.removeEventListener("visibilitychange", _visibilityBound);
-        _visibilityBound = null;
-      }
-      targetMaterialType = null;
-      autoActive = false;
-      startMiningSent = false;
-      pause();
-      if (entered && socket) {
-        socket.emit("mine_leave");
-        socket.off("mine_state", _onState);
-        socket.off("mine_player_joined", _onPlayerJoined);
-        socket.off("mine_player_left", _onPlayerLeft);
-        socket.off("mine_players_moved", _onPlayersMoved);
-        socket.off("mine_mining_started", _onMiningStarted);
-        socket.off("mine_mining_cancelled", _onMiningCancelled);
-        socket.off("mine_result", _onResult);
-        socket.off("mine_vein_update", _onVeinUpdate);
-        socket.off("mine_vein_spawned", _onVeinSpawned);
-        socket.off("mine_error", _onMineError);
-        socket.off("mine_skill_info", _onSkillInfo);
-        socket.off("mine_restore_material", _onRestoreMaterial);
-        socket.off("mine_offline_results", _onOfflineResults);
-      }
-      entered = false;
-      state = null;
-      App.state.inMine = false;
-    }
-
-    function _me() {
-      if (!state || !socket) return null;
-      return (
-        state.players.find(function (p) {
-          return p.socketId === socket.id;
-        }) || null
-      );
-    }
-
-    function _nearestVeinOfType(x, y, matType) {
-      if (!state) return null;
-      var best = null,
-        bestD = Infinity;
-      state.veins.forEach(function (v) {
-        if (matType !== "all" && v.materialType !== matType) return;
-        var d = Math.hypot(v.x - x, v.y - y);
-        if (d < bestD) {
-          bestD = d;
-          best = v;
-        }
-      });
-      return best;
-    }
-
-    function _loop(now) {
-      rafId = requestAnimationFrame(_loop);
-      if (!canvas || !ctx) return;
-      var elapsed = now - lastTickTime;
-      if (elapsed < 15) return;
-      var dt = Math.min(elapsed / 1000, 0.1);
-      lastTickTime = now;
-      _tick(dt);
-      _draw();
-    }
-
-    function _tick(dt) {
-      if (!state || !socket) return;
-      state.players.forEach(function (p) {
-        if (p.socketId === socket.id || p.miningVeinId) return;
-        if (p.targetX === undefined) {
-          p.targetX = p.x;
-          p.targetY = p.y;
-        }
-        var f = Math.min(1, 12 * dt);
-        p.x += (p.targetX - p.x) * f;
-        p.y += (p.targetY - p.y) * f;
-      });
-      var me = _me();
-      if (!me || me.miningVeinId) return;
-      if (!autoActive || !targetMaterialType || startMiningSent) return;
-      var tv = _nearestVeinOfType(me.x, me.y, targetMaterialType);
-      if (!tv) return;
-      var vdx = tv.x - me.x,
-        vdy = tv.y - me.y;
-      var vdist = Math.hypot(vdx, vdy);
-      if (vdist > 52) {
-        _moveToward(me, vdx / vdist, vdy / vdist, dt);
-      } else {
-        socket.emit("mine_move", { x: me.x, y: me.y });
-        socket.emit("mine_start_mining", { veinId: tv.id });
-        startMiningSent = true;
-      }
-    }
-
-    function _moveToward(me, dirX, dirY, dt) {
-      me.x = Math.round(
-        Math.max(8, Math.min(VIRT_W - 8, me.x + dirX * SPEED * dt)),
-      );
-      me.y = Math.round(
-        Math.max(8, Math.min(VIRT_H - 8, me.y + dirY * SPEED * dt)),
-      );
-      var nowMs = performance.now();
-      if (nowMs - lastMoveSent >= 33) {
-        socket.emit("mine_move", { x: me.x, y: me.y });
-        lastMoveSent = nowMs;
-      }
-    }
-
-    function selectMaterial(type) {
-      if (autoActive) return;
-      var types = MINE_MATERIAL_TYPES[mineType] || [];
-      if (type === "all") {
-        if (types.length < 2) return;
-      } else {
-        if (types.indexOf(type) === -1) return;
-      }
-      targetMaterialType = targetMaterialType === type ? null : type;
-      _updateAutoUI();
-    }
-
-    function startAuto() {
-      if (!targetMaterialType || autoActive) return;
-      autoActive = true;
-      startMiningSent = false;
-      if (socket)
-        socket.emit("mine_set_material", { materialType: targetMaterialType });
-      _updateAutoUI();
-    }
-
-    function stopAuto() {
-      autoActive = false;
-      startMiningSent = false;
-      if (socket) socket.emit("mine_cancel_mining");
-      if (socket) socket.emit("mine_set_material", { materialType: null });
-      _updateAutoUI();
-    }
-
-    function _draw() {
-      if (!ctx || !state) return;
-      ctx.clearRect(0, 0, VIRT_W, VIRT_H);
-      if (bgImage.complete && bgImage.naturalWidth > 0) {
-        ctx.drawImage(bgImage, 0, 0, VIRT_W, VIRT_H);
-        ctx.fillStyle = "rgba(0,0,0,0.55)";
-        ctx.fillRect(0, 0, VIRT_W, VIRT_H);
-      } else {
-        ctx.fillStyle = "#0c0a10";
-        ctx.fillRect(0, 0, VIRT_W, VIRT_H);
-      }
-      var me = _me();
-      var nowTs = Date.now();
-      var targetVein =
-        autoActive && targetMaterialType && me
-          ? _nearestVeinOfType(me.x, me.y, targetMaterialType)
-          : null;
-      state.veins.forEach(function (v) {
-        var matColors =
-          VEIN_MATERIAL_COLORS[v.materialType] || VEIN_MATERIAL_COLORS.ore;
-        var col = matColors[v.type] || matColors.normal;
-        var matLabels = VEIN_LABELS[v.materialType] || VEIN_LABELS.ore;
-        var isTarget =
-          targetMaterialType &&
-          (targetMaterialType === "all" ||
-            v.materialType === targetMaterialType);
-        var isNextTarget = targetVein && v.id === targetVein.id;
-        var dim = !!(
-          targetMaterialType &&
-          targetMaterialType !== "all" &&
-          !isTarget
-        );
-        ctx.save();
-        ctx.globalAlpha = dim ? 0.28 : 1;
-        ctx.shadowBlur = isNextTarget ? 30 : isTarget ? 16 : 8;
-        ctx.shadowColor = col;
-        ctx.beginPath();
-        ctx.arc(v.x, v.y, VEIN_R, 0, Math.PI * 2);
-        ctx.fillStyle = col;
-        ctx.fill();
-        ctx.strokeStyle = isNextTarget
-          ? "#ffffff"
-          : isTarget
-            ? "#aad4ff"
-            : "rgba(100,160,255,0.3)";
-        ctx.lineWidth = isNextTarget ? 3 : isTarget ? 2 : 1;
-        ctx.stroke();
-        ctx.restore();
-        ctx.save();
-        ctx.globalAlpha = dim ? 0.28 : 1;
-        ctx.fillStyle = isTarget ? "#ddeeff" : "rgba(180,210,255,0.55)";
-        ctx.font = "10px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(matLabels[v.type] || v.type, v.x, v.y + VEIN_R + 13);
-        var maxC = v.maxCharges || 15;
-        var pips = Math.min(v.charges, maxC);
-        var pipW = 3,
-          pipGap = 2;
-        var px0 = v.x - (pips * (pipW + pipGap) - pipGap) / 2;
-        for (var i = 0; i < pips; i++) {
-          ctx.fillStyle = col;
-          ctx.fillRect(px0 + i * (pipW + pipGap), v.y - VEIN_R - 9, pipW, 5);
-        }
-        ctx.restore();
-      });
-      if (me && me.miningVeinId && me.miningStartTime) {
-        var mv = state.veins.find(function (vv) {
-          return vv.id === me.miningVeinId;
-        });
-        if (mv) {
-          var frac = Math.min(
-            (nowTs - me.miningStartTime) / MINING_DURATION_MS,
-            1,
-          );
-          ctx.beginPath();
-          ctx.arc(
-            mv.x,
-            mv.y,
-            VEIN_R + 7,
-            -Math.PI / 2,
-            -Math.PI / 2 + frac * Math.PI * 2,
-          );
-          ctx.strokeStyle = "#ffd700";
-          ctx.lineWidth = 3;
-          ctx.stroke();
-        }
-      }
-      state.players.forEach(function (p) {
-        _drawPlayer(p, p.socketId === socket.id);
-      });
-      if (toastMsg && nowTs < toastUntil) {
-        var alpha = Math.min(1, (toastUntil - nowTs) / 400);
-        var el = document.getElementById("mine-toast");
-        if (el) {
-          el.textContent = toastMsg;
-          el.style.opacity = String(alpha);
-        }
-      } else {
-        var toastEl = document.getElementById("mine-toast");
-        if (toastEl) toastEl.style.opacity = "0";
-      }
-      var hud = document.getElementById("mine-hud-info");
-      if (hud) {
-        var txt = "Graczy: <strong>" + state.players.length + "</strong>";
-        if (skillInfo) {
-          txt +=
-            " &nbsp;|&nbsp; Wydobywanie: <strong>Poz." +
-            skillInfo.miningLevel +
-            "</strong> EXP " +
-            skillInfo.miningXp +
-            "/" +
-            skillInfo.miningXpNeeded +
-            " (" +
-            skillInfo.chance +
-            "%)";
-          var _hudChar = App.state.character;
-          var _mpExp =
-            _hudChar &&
-            _hudChar.activeEffects &&
-            _hudChar.activeEffects.minerPotion &&
-            _hudChar.activeEffects.minerPotion.expiresAt;
-          if (_mpExp && _mpExp > nowTs) {
-            txt +=
-              ' &nbsp; <span style="color:#c8a84b">⛏ Mikstura Kopacza: ' +
-              App.formatDuration(_mpExp - nowTs) +
-              "</span>";
-          }
-        }
-        hud.innerHTML = txt;
-      }
-    }
-
-    function _drawPlayer(p, isMe) {
-      var x = p.x,
-        y = p.y;
-      if (!isMe) ctx.globalAlpha = 0.3;
-      ctx.save();
-      ctx.fillStyle = p.pantsColor || "#3a2a1a";
-      ctx.fillRect(x - 5, y + 2, 10, 8);
-      ctx.fillStyle = p.shirtColor || "#5a3a1a";
-      ctx.fillRect(x - 6, y - 5, 12, 9);
-      ctx.fillStyle = "#d4a070";
-      ctx.beginPath();
-      ctx.arc(x, y - 11, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = p.hairColor || "#8B6914";
-      ctx.beginPath();
-      ctx.arc(x, y - 14, 6, Math.PI, 0);
-      ctx.fill();
-      ctx.restore();
-      ctx.textAlign = "center";
-      if (p.title) {
-        ctx.font = "9px sans-serif";
-        ctx.fillStyle = isMe ? "#c8a84b" : "rgba(200,168,75,0.7)";
-        ctx.fillText("(" + p.title + ")", x, y - 32);
-      }
-      ctx.font = isMe ? "bold 10px sans-serif" : "10px sans-serif";
-      ctx.fillStyle = isMe ? "#ffd700" : "rgba(255,255,255,0.75)";
-      ctx.fillText(p.charName || "?", x, y - 22);
-      if (p.miningVeinId) {
-        ctx.font = "13px sans-serif";
-        ctx.fillText("⛏", x + 9, y - 5);
-      }
-      if (!isMe) ctx.globalAlpha = 1;
-    }
-
-    function _dimColor(hex, f) {
-      return (
-        "rgb(" +
-        Math.round(parseInt(hex.slice(1, 3), 16) * f) +
-        "," +
-        Math.round(parseInt(hex.slice(3, 5), 16) * f) +
-        "," +
-        Math.round(parseInt(hex.slice(5, 7), 16) * f) +
-        ")"
-      );
-    }
-
-    function _onRestoreMaterial(data) {
-      if (!data || !data.materialType) return;
-      var validTypes = MINE_MATERIAL_TYPES[mineType] || [];
-      if (data.materialType === "all") {
-        if (validTypes.length < 2) return;
-      } else {
-        if (validTypes.indexOf(data.materialType) === -1) return;
-      }
-      targetMaterialType = data.materialType;
-      autoActive = true;
-      startMiningSent = false;
-      _updateAutoUI();
-      if (document.visibilityState === "hidden" && socket && !bgTickInterval)
-        _startBgTick();
-    }
-    function _onOfflineResults(data) {
-      if (data && data.events && data.events.length)
-        App.showOfflineSummary(data.events);
-      if (data && data.inventory && App.state.character) {
-        App.state.character.inventory = data.inventory;
-        if (App.state.currentSection === "bag") App.renderBag();
-        else if (App.state.currentSection === "crafting") App.renderCrafting();
-        else if (App.state.currentSection === "alchemy") App.renderAlchemy();
-      }
-    }
-
-    function _onState(data) {
-      var clockOffset = Date.now() - (data.serverNow || Date.now());
-      state = {
-        players: (data.players || []).map(function (p) {
-          if (p.miningStartTime)
-            p.miningStartTime = p.miningStartTime + clockOffset;
-          return p;
-        }),
-        veins: data.veins || [],
-        mapWidth: data.mapWidth,
-        mapHeight: data.mapHeight,
-      };
-      VIRT_W = data.mapWidth || 800;
-      VIRT_H = data.mapHeight || 500;
-      _updateAutoUI();
-    }
-    function _onPlayerJoined(data) {
-      if (!state) return;
-      state.players = state.players.filter(function (p) {
-        return p.socketId !== data.player.socketId;
-      });
-      state.players.push(data.player);
-    }
-    function _onPlayerLeft(data) {
-      if (!state) return;
-      state.players = state.players.filter(function (p) {
-        return p.socketId !== data.socketId;
-      });
-    }
-    function _onPlayerMoved(data) {
-      if (!state) return;
-      if (data.socketId === socket.id) return;
-      var p = state.players.find(function (p) {
-        return p.socketId === data.socketId;
-      });
-      if (p) {
-        p.targetX = data.x;
-        p.targetY = data.y;
-        p.miningVeinId = data.miningVeinId;
-        p.miningStartTime = data.miningStartTime;
-      }
-    }
-    function _onPlayersMoved(batch) {
-      if (!state) return;
-      batch.forEach(function (d) {
-        _onPlayerMoved(d);
-      });
-    }
-    function _onMiningStarted(data) {
-      if (!state) return;
-      var p = state.players.find(function (p) {
-        return p.socketId === data.socketId;
-      });
-      if (p) {
-        p.miningVeinId = data.veinId;
-        p.miningStartTime = Date.now();
-      }
-      if (socket && data.socketId === socket.id) {
-        startMiningSent = false;
-        _updateAutoUI();
-      }
-    }
-    function _onMiningCancelled(data) {
-      if (!state) return;
-      var p = state.players.find(function (p) {
-        return p.socketId === data.socketId;
-      });
-      if (p) {
-        p.miningVeinId = null;
-        p.miningStartTime = null;
-      }
-      if (socket && data.socketId === socket.id) {
-        startMiningSent = false;
-        _updateAutoUI();
-      }
-    }
-    function _onResult(data) {
-      var me = _me();
-      if (me) {
-        me.miningVeinId = null;
-        me.miningStartTime = null;
-      }
-      startMiningSent = false;
-      if (data.success) {
-        if (data.inventory && App.state.character) {
-          App.state.character.inventory = data.inventory;
-          if (App.state.currentSection === "bag") App.renderBag();
-          else if (App.state.currentSection === "crafting")
-            App.renderCrafting();
-          else if (App.state.currentSection === "alchemy") App.renderAlchemy();
-        }
-        if (data.mineQuestProgress && App.state.character) {
-          App.state.character.mineQuestProgress = data.mineQuestProgress;
-        }
-        var MAT_NAMES = {
-          ore: "rudy",
-          gold: "złota",
-          sulphur: "siarki",
-          coal: "węgla",
-          iron: "żelaza",
-          black_ore: "czarnej rudy",
-        };
-        _toast(
-          "✓ Wydobyto bryłkę " +
-            (MAT_NAMES[data.materialType] || "rudy") +
-            "! +1 EXP",
-        );
-      } else if (!data.depleted && !data.veinGone) {
-        _toast("✗ Nic nie znaleziono.");
-      }
-      if (data.depleted) _toast("⛏ Żyła wyczerpana!");
-      _updateAutoUI();
-    }
-    function _onVeinUpdate(data) {
-      if (!state) return;
-      if (data.depleted) {
-        state.veins = state.veins.filter(function (v) {
-          return v.id !== data.veinId;
-        });
-      } else {
-        var v = state.veins.find(function (v) {
-          return v.id === data.veinId;
-        });
-        if (v) v.charges = data.newCharges;
-      }
-    }
-    function _onVeinSpawned(data) {
-      if (state) state.veins.push(data.vein);
-      _updateAutoUI();
-    }
-    function _onPlayerTitleChanged(data) {
-      if (!state) return;
-      var p = state.players.find(function (p) {
-        return p.socketId === data.socketId;
-      });
-      if (p) p.title = data.title;
-    }
-    function _onMineError(data) {
-      startMiningSent = false;
-      _toast("⚠ " + (data.error || "Błąd"));
-    }
-    function _onSkillInfo(data) {
-      skillInfo = data;
       var char = App.state.character;
-      if (char) {
-        var prevMiningLevel = char.miningLevel || 1;
-        char.miningLevel = data.miningLevel;
-        char.miningXp = data.miningXp;
-        if (data.miningLevel > prevMiningLevel) {
-          App.state.titlesData = null;
-          if (App.state.socket) App.state.socket.emit("titles_get");
-        }
-        if (App.state.currentSection === "bag") App.renderBag();
+      if (data.character) {
+        App.state.character = data.character;
+        char = data.character;
       }
-      var hud = document.getElementById("mine-hud-info");
-      if (hud && state) {
-        var txt = "Graczy: <strong>" + state.players.length + "</strong>";
-        txt +=
-          " &nbsp;|&nbsp; Wydobywanie: <strong>Poz. " +
-          data.miningLevel +
-          "</strong> EXP " +
-          data.miningXp +
-          "/" +
-          data.miningXpNeeded +
-          " (" +
-          data.chance +
-          "%)";
-        if (data.potionActive)
-          txt +=
-            ' &nbsp; <span style="color:#c8a84b">⛏ Mikstura Kopacza!</span>';
-        hud.innerHTML = txt;
-      }
+      App.state.miningLocalCycleStart = null;
+      App.state.miningRecentDrops = [];
+      App.renderMiningView();
+      App.renderActivityDisplay();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
     }
-    function refreshSkillInfo() {
-      var char = App.state.character;
-      if (!char || !state) return;
-      var mLevel = char.miningLevel || 1;
-      var mXp = char.miningXp || 0;
-      var potionActive = !!(
-        char.activeEffects &&
-        char.activeEffects.minerPotion &&
-        char.activeEffects.minerPotion.expiresAt > Date.now()
-      );
-      var XP_TABLE = [0, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14];
-      var xpNeeded =
-        mLevel >= 1 && mLevel <= 10
-          ? XP_TABLE[mLevel]
-          : Math.floor(14 * Math.pow(1.18, mLevel - 10));
-      var chance =
-        Math.round(
-          (0.1 + (mLevel - 1) * 0.005 + (potionActive ? 0.1 : 0)) * 1000,
-        ) / 10;
-      _onSkillInfo({
-        miningLevel: mLevel,
-        miningXp: mXp,
-        miningXpNeeded: xpNeeded,
-        chance: chance,
-        potionActive: potionActive,
+  };
+
+  App.setMiningTarget = async function (type) {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/game/mining/settings", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ targetMaterial: type || null }),
       });
-    }
-
-    function _toast(msg) {
-      toastMsg = msg;
-      toastUntil = Date.now() + 2500;
-    }
-
-    function rejoin() {
-      if (!socket) return;
-      socket.off("mine_state", _onState);
-      socket.off("mine_player_joined", _onPlayerJoined);
-      socket.off("mine_player_left", _onPlayerLeft);
-      socket.off("mine_players_moved", _onPlayersMoved);
-      socket.off("mine_mining_started", _onMiningStarted);
-      socket.off("mine_mining_cancelled", _onMiningCancelled);
-      socket.off("mine_result", _onResult);
-      socket.off("mine_vein_update", _onVeinUpdate);
-      socket.off("mine_vein_spawned", _onVeinSpawned);
-      socket.off("mine_error", _onMineError);
-      socket.off("mine_skill_info", _onSkillInfo);
-      socket.off("mine_restore_material", _onRestoreMaterial);
-      socket.off("mine_offline_results", _onOfflineResults);
-      entered = false;
-      state = null;
-      startMiningSent = false;
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd.", "error");
+        return;
       }
-      canvas = null;
-      ctx = null;
-      _doEnterNow(mineType);
+      if (data.activity && App.state.character)
+        App.state.character.activity = data.activity;
+      App.renderMiningView();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
     }
+  };
 
-    return {
-      enter: enter,
-      pause: pause,
-      leave: leave,
-      rejoin: rejoin,
-      _doEnter: _doEnter,
-      selectMaterial: selectMaterial,
-      startAuto: startAuto,
-      stopAuto: stopAuto,
-      refreshSkillInfo: refreshSkillInfo,
-      _onPlayerTitleChanged: _onPlayerTitleChanged,
-    };
-  })();
+  App.setMiningStopAfterOne = async function (val) {
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch("/api/game/mining/settings", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ stopAfterOne: !!val }),
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd.", "error");
+        return;
+      }
+      if (data.activity && App.state.character)
+        App.state.character.activity = data.activity;
+      App.renderMiningView();
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
   App.music = (function () {
     var STORAGE_VOL = "mg_music_vol";
     var STORAGE_STOP = "mg_music_stopped";
@@ -13637,6 +14019,7 @@ const App = (function () {
 
   App.sounds = (function () {
     var STORAGE_VOL = "mg_sfx_vol";
+    var STORAGE_ACH_VOL = "mg_ach_vol";
 
     function getVolume() {
       var v = parseFloat(localStorage.getItem(STORAGE_VOL));
@@ -13646,8 +14029,26 @@ const App = (function () {
       localStorage.setItem(STORAGE_VOL, String(v));
     }
 
+    function getAchVolume() {
+      var v = parseFloat(localStorage.getItem(STORAGE_ACH_VOL));
+      return isNaN(v) ? 0.4 : Math.max(0, Math.min(1, v));
+    }
+    function saveAchVolume(v) {
+      localStorage.setItem(STORAGE_ACH_VOL, String(v));
+    }
+
     function play(filename) {
       var v = getVolume();
+      if (v <= 0) return;
+      try {
+        var a = new Audio("/dzwieki/" + filename);
+        a.volume = v;
+        a.play().catch(function () {});
+      } catch (e) {}
+    }
+
+    function playAchievement(filename) {
+      var v = getAchVolume();
       if (v <= 0) return;
       try {
         var a = new Audio("/dzwieki/" + filename);
@@ -13662,6 +14063,12 @@ const App = (function () {
       _updateUI();
     }
 
+    function setAchVolume(v) {
+      v = Math.max(0, Math.min(1, parseFloat(v) || 0));
+      saveAchVolume(v);
+      _updateUI();
+    }
+
     var _TEST_SOUNDS = [
       "JESTEM_GOTOW.WAV",
       "PRZEKLETY_POTWOR.WAV",
@@ -13673,19 +14080,33 @@ const App = (function () {
       play(file);
     }
 
+    function playAchievementTest() {
+      playAchievement("NEW_CHAPTER.WAV");
+    }
+
     function _updateUI() {
       var slider = document.getElementById("sfx-vol-slider");
       var label = document.getElementById("sfx-vol-label");
       var pct = Math.round(getVolume() * 100);
       if (slider) slider.value = String(pct);
       if (label) label.textContent = pct + "%";
+
+      var achSlider = document.getElementById("ach-vol-slider");
+      var achLabel = document.getElementById("ach-vol-label");
+      var achPct = Math.round(getAchVolume() * 100);
+      if (achSlider) achSlider.value = String(achPct);
+      if (achLabel) achLabel.textContent = achPct + "%";
     }
 
     return {
       play: play,
+      playAchievement: playAchievement,
       playTest: playTest,
+      playAchievementTest: playAchievementTest,
       setVolume: setVolume,
+      setAchVolume: setAchVolume,
       getVolume: getVolume,
+      getAchVolume: getAchVolume,
       _updateUI: _updateUI,
     };
   })();
@@ -14177,6 +14598,55 @@ const App = (function () {
     );
   };
 
+  App.forumModerate = async function (threadId, action, currentState) {
+    var title, msg;
+    if (action === "close") {
+      title = currentState ? "Otworzyć temat?" : "Zamknąć temat?";
+      msg = currentState
+        ? "Temat zostanie ponownie otwarty — komentowanie będzie możliwe."
+        : "Temat zostanie zamknięty — komentowanie zostanie zablokowane.";
+    } else if (action === "realize") {
+      title = currentState
+        ? "Cofnąć zrealizowanie?"
+        : "Oznaczyć jako zrealizowane?";
+      msg = currentState
+        ? "Temat zostanie przywrócony do normalnego stanu i otwarty."
+        : "Temat zostanie oznaczony jako zrealizowany i zamknięty.";
+    } else if (action === "reject") {
+      title = currentState ? "Cofnąć odrzucenie?" : "Odrzucić temat?";
+      msg = currentState
+        ? "Temat zostanie przywrócony do normalnego stanu i otwarty."
+        : "Temat zostanie odrzucony i zamknięty.";
+    } else {
+      title = "Kontynuować?";
+      msg = "";
+    }
+    var ok = await App.showConfirmAsync(title, msg);
+    if (!ok) return;
+    var token = localStorage.getItem("mg_token");
+    try {
+      var res = await fetch(
+        "/api/forum/thread/" + encodeURIComponent(threadId) + "/moderate",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ action: action }),
+        },
+      );
+      var data = await res.json();
+      if (!res.ok) {
+        App.showNotification(data.error || "Błąd", "error");
+        return;
+      }
+      App.forumOpenThread(threadId);
+    } catch (e) {
+      App.showNotification("Błąd połączenia.", "error");
+    }
+  };
+
   App.forumOpenThread = async function (threadId) {
     var container = document.getElementById("forum-container");
     if (!container) return;
@@ -14306,13 +14776,70 @@ const App = (function () {
 
     html += App._buildForumVoterSection(t.upvoters || [], t.downvoters || []);
 
-    if (canAct && !t.closed && char && char.userId === t.authorId) {
+    if (
+      canAct &&
+      !t.closed &&
+      !t.isModerator &&
+      char &&
+      char.userId === t.authorId
+    ) {
       html +=
         '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border2)">';
       html +=
         '<button class="btn btn-secondary btn-sm" onclick="App.forumCloseThread(\'' +
         esc(t.id) +
         '\')" style="font-size:0.78rem;color:var(--text3)">⛔ Zamknij temat</button>';
+      html += "</div>";
+    }
+
+    if (t.isModerator) {
+      html +=
+        '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border2);display:flex;gap:8px;flex-wrap:wrap;align-items:center">';
+      html +=
+        '<span style="font-size:0.75rem;color:var(--text3);margin-right:4px">Moderacja:</span>';
+      var isRlz = t.realized,
+        isRej = t.rejected,
+        isCld = t.closed;
+      html +=
+        '<button class="btn btn-sm" onclick="App.forumModerate(\'' +
+        esc(t.id) +
+        "','close'," +
+        (isCld ? "true" : "false") +
+        ')" style="font-size:0.78rem;padding:4px 12px;background:' +
+        (isCld ? "rgba(100,100,100,0.3)" : "rgba(80,80,80,0.15)") +
+        ";border:1px solid var(--border);color:" +
+        (isCld ? "var(--text)" : "var(--text3)") +
+        ';">' +
+        (isCld ? "✓ Zamknięty" : "Zamknij") +
+        "</button>";
+      html +=
+        '<button class="btn btn-sm" onclick="App.forumModerate(\'' +
+        esc(t.id) +
+        "','realize'," +
+        (isRlz ? "true" : "false") +
+        ')" style="font-size:0.78rem;padding:4px 12px;background:' +
+        (isRlz ? "rgba(123,94,167,0.25)" : "rgba(80,80,80,0.15)") +
+        ";border:1px solid " +
+        (isRlz ? "#7b5ea7" : "var(--border)") +
+        ";color:" +
+        (isRlz ? "#c9b8f0" : "var(--text3)") +
+        ';">' +
+        (isRlz ? "✓ Zrealizowane" : "Zrealizowane") +
+        "</button>";
+      html +=
+        '<button class="btn btn-sm" onclick="App.forumModerate(\'' +
+        esc(t.id) +
+        "','reject'," +
+        (isRej ? "true" : "false") +
+        ')" style="font-size:0.78rem;padding:4px 12px;background:' +
+        (isRej ? "rgba(139,64,64,0.25)" : "rgba(80,80,80,0.15)") +
+        ";border:1px solid " +
+        (isRej ? "#8b4040" : "var(--border)") +
+        ";color:" +
+        (isRej ? "#e09090" : "var(--text3)") +
+        ';">' +
+        (isRej ? "✓ Odrzucone" : "Odrzucone") +
+        "</button>";
       html += "</div>";
     }
 
@@ -15514,37 +16041,15 @@ const App = (function () {
       );
       return;
     }
-    var msg =
-      "50% szans na sukces. Niezależnie od wyniku — następna próba możliwa dopiero za 5 godzin.";
-    if (
-      char &&
-      char.activity &&
-      char.activity.type &&
-      char.activity.type !== "null"
-    ) {
-      var actNames = {
-        hunting: "Polowanie",
-        guard: "Warta",
-        brewing: "Warzenie mikstur",
-        foraging: "Zbieractwo",
-        mining: "Wydobycie w kopalni",
-        fishing: "Wędkowanie",
-        cooking: "Gotowanie",
-      };
-      var actName = actNames[char.activity.type] || char.activity.type;
-      msg +=
-        "\n\nMasz aktywną aktywność: " + actName + ". Włamanie ją przerwie.";
-      if (char.activity.type === "brewing")
-        msg += " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku.";
-      if (char.activity.type === "cooking")
-        msg += " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku.";
-    }
-    var ok = await App.showConfirmAsync("Włamać się do Górnego Miasta?", msg);
+    var ok = await App.showConfirmAsync(
+      "Włamać się do Górnego Miasta?",
+      "50% szans na sukces. Niezależnie od wyniku — następna próba możliwa dopiero za 5 godzin.",
+    );
     if (!ok) return;
-    App._doBurglary(true);
+    App._doBurglary();
   };
 
-  App._doBurglary = async function (force) {
+  App._doBurglary = async function () {
     var btn = document.getElementById("burglary-btn");
     if (btn) {
       btn.disabled = true;
@@ -15555,41 +16060,9 @@ const App = (function () {
         method: "POST",
         headers: {
           Authorization: "Bearer " + localStorage.getItem("mg_token"),
-          "Content-Type": "application/json",
         },
-        body: JSON.stringify({ force: !!force }),
       });
       var data = await r.json();
-      if (r.status === 409 && data.code === "activity_active") {
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = "🔓 Włam się do Górnego Miasta";
-        }
-        var _aL = {
-          hunting: "polowanie",
-          guard: "wartę",
-          foraging: "zbieractwo",
-          brewing: "warzenie mikstury",
-          mining: "wydobycie w kopalni",
-          fishing: "wędkowanie",
-          cooking: "gotowanie",
-        };
-        var _ex =
-          data.currentActivity === "brewing"
-            ? " Składniki z kolejki warzenia zostaną zwrócone do ekwipunku."
-            : data.currentActivity === "cooking"
-              ? " Składniki z kolejki gotowania zostaną zwrócone do ekwipunku."
-              : "";
-        var _ok = await App.showConfirmAsync(
-          "Twoja postać jest zajęta",
-          "Aktualnie trwa " +
-            (_aL[data.currentActivity] || "inna aktywność") +
-            ". Przerwać i podjąć włamanie?" +
-            _ex,
-        );
-        if (_ok) App._doBurglary(true);
-        return;
-      }
       if (!r.ok) {
         App.showNotification(data.error || "Błąd", "error");
         if (btn) {
@@ -15729,6 +16202,7 @@ const App = (function () {
         return;
       }
       App.state.character = data.character;
+      App.fixServerTimestamps(App.state.character);
       App.updateCharacterUI(data.character);
       App.renderSkills();
       if (App.state.currentSection === "farm") App.renderFarm();
@@ -15759,6 +16233,7 @@ const App = (function () {
         return;
       }
       App.state.character = data.character;
+      App.fixServerTimestamps(App.state.character);
       App.updateCharacterUI(data.character);
       App.renderMineLootBtn();
       App._updateActivityTimers();
@@ -16061,6 +16536,7 @@ const App = (function () {
     hs.correctCup = data.correctCup;
     if (data.character) {
       App.state.character = data.character;
+      App.fixServerTimestamps(App.state.character);
       App.updateCharacterUI(data.character);
     }
     hs.phase = "revealing";
@@ -16599,7 +17075,8 @@ const App = (function () {
       App.state.myCampId = data.myCampId || null;
       App.state.campKickBanUntil = data.campKickBanUntil || null;
       App.state.isBanita = data.isBanita || false;
-      App.renderActiveChatMessages();
+      if (App.state.currentChatChannel !== "general")
+        App.renderActiveChatMessages();
       App.updateChatChannelSwitcher();
       if (App.state.myCampId || App.state.isBanita) App._checkMonstrumBlink();
       if (App.state.myCampId && App.state.warData)
@@ -16949,6 +17426,7 @@ const App = (function () {
         '<div style="display:flex;gap:4px;margin-bottom:12px;justify-content:center;flex-wrap:wrap">';
       var TABS = [
         ["members", "Członkowie"],
+        ["duty", "Przydział"],
         ["voting", "Głosowanie"],
         ["bonus", "Bonusy"],
         ["camps", "Obozy"],
@@ -17238,10 +17716,10 @@ const App = (function () {
           '<table style="width:100%;border-collapse:collapse;font-size:0.85rem;table-layout:fixed">';
         if (amCommander) {
           html +=
-            '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"><col style="width:48px"><col style="width:70px"></colgroup>';
+            '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"><col style="width:72px"><col style="width:48px"><col style="width:70px"></colgroup>';
         } else {
           html +=
-            '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"><col style="width:48px"></colgroup>';
+            '<colgroup><col style="width:28px"><col style="min-width:80px"><col style="width:44px"><col style="width:48px"><col style="width:72px"><col style="width:48px"></colgroup>';
         }
         html += "<thead><tr>";
         html +=
@@ -17252,6 +17730,8 @@ const App = (function () {
           '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)">Poz.</th>';
         html +=
           '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)" title="Reputacja zdobyta przez pokonywanie potworów obozu">Rep.</th>';
+        html +=
+          '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)" title="Postęp przydziału obozowego">Przyd.</th>';
         html +=
           '<th style="text-align:right;padding:4px 6px;color:var(--text3);font-weight:normal;border-bottom:1px solid var(--border)" title="Atak + Obrona">Siła</th>';
         if (amCommander)
@@ -17291,6 +17771,14 @@ const App = (function () {
             esc(String(m.campReputation || 0)) +
             "</td>";
           html +=
+            '<td style="padding:5px 6px;text-align:right;color:var(--text3);white-space:nowrap;font-size:0.8rem" title="Przydział: ' +
+            esc(String(m.campDutyProgress || 0)) +
+            "/10 (Cykli: " +
+            esc(String(m.campDutyCycles || 0)) +
+            ')">' +
+            esc(String(m.campDutyProgress || 0)) +
+            "/10</td>";
+          html +=
             '<td style="padding:5px 6px;text-align:right;color:var(--text2);white-space:nowrap">' +
             esc(String(m.strength || 0)) +
             "</td>";
@@ -17315,6 +17803,58 @@ const App = (function () {
       html += "</div></div>";
       return html;
     }
+    if (tab === "duty") {
+      var myDutyProgress = (char && char.campDutyProgress) || 0;
+      var myDutyCycles = (char && char.campDutyCycles) || 0;
+      var myLevel = (char && char.level) || 1;
+      var html = '<div class="panel-box"><div class="panel-box-body">';
+      html +=
+        "<div style=\"font-family:'Cinzel',serif;color:var(--gold);font-size:0.95rem;margin-bottom:14px\">⚔ Przydział obozowy</div>";
+      html += '<div style="margin-bottom:16px">';
+      html +=
+        '<div style="font-size:0.85rem;color:var(--text2);margin-bottom:6px">Wykonane obowiązki: <strong style="color:var(--text)">' +
+        myDutyProgress +
+        "/10</strong></div>";
+      var pctW = Math.round((myDutyProgress / 10) * 100);
+      html +=
+        '<div style="background:var(--panel2);border:1px solid var(--border);border-radius:4px;height:10px;overflow:hidden;margin-bottom:6px">';
+      html +=
+        '<div style="height:100%;width:' +
+        pctW +
+        '%;background:var(--gold);border-radius:4px;transition:width 0.3s"></div></div>';
+      html +=
+        '<div style="font-size:0.82rem;color:var(--text3)">Ilość wykonanych cykli przydziału: <strong style="color:var(--text2)">' +
+        myDutyCycles +
+        "</strong></div>";
+      html += "</div>";
+      html +=
+        '<div style="background:rgba(200,168,75,0.06);border:1px solid rgba(200,168,75,0.2);border-radius:4px;padding:10px 14px;margin-bottom:14px;font-size:0.83rem;color:var(--text3)">';
+      html +=
+        '<div style="margin-bottom:6px">Punkty obowiązków zdobywasz przez:</div>';
+      html +=
+        '<div>• Udział w wojnie obozowej <span style="color:var(--gold)">+1</span></div>';
+      html +=
+        '<div>• Udział w walce z monstrum <span style="color:var(--gold)">+1</span></div>';
+      html += "</div>";
+      html +=
+        '<div style="font-size:0.83rem;color:var(--text3);margin-bottom:4px">Nagroda za 10/10:</div>';
+      html +=
+        '<div style="font-size:0.83rem;color:var(--text2);line-height:1.7">';
+      html += "• +10 reputacji<br>";
+      html += "• 3 losowe mikstury<br>";
+      html += "• 5 losowych bryłek<br>";
+      html +=
+        '• Złoto: <span style="color:var(--gold)">' +
+        myLevel * 10 +
+        "</span> (poziom × 10)<br>";
+      html +=
+        '• Doświadczenie: <span style="color:#4ab04a">' +
+        myLevel * 10 +
+        "</span> (poziom × 10)";
+      html += "</div>";
+      html += "</div></div>";
+      return html;
+    }
     if (tab === "voting") {
       var html = '<div class="panel-box"><div class="panel-box-body">';
       var voting = camp.voting || {};
@@ -17328,7 +17868,11 @@ const App = (function () {
           hoursLeft +
           "h.</div>";
         var voteCounts = voting.voteCounts || {};
-        var members = camp.members || [];
+        var members = (camp.members || []).slice().sort(function (a, b) {
+          var vA = voteCounts[a.userId] ? voteCounts[a.userId].count : 0;
+          var vB = voteCounts[b.userId] ? voteCounts[b.userId].count : 0;
+          return vB - vA;
+        });
         if (members.length > 0) {
           html +=
             '<div style="font-size:0.85rem;color:var(--text2);margin-bottom:8px">Kandydaci:</div>';
@@ -17584,7 +18128,15 @@ const App = (function () {
       var campBtn = document.getElementById("nav-camp");
       if (campBtn) campBtn.classList.remove("ticket-unread");
     }
-    var ALL_TABS = ["members", "voting", "bonus", "camps", "monstrum", "war"];
+    var ALL_TABS = [
+      "members",
+      "duty",
+      "voting",
+      "bonus",
+      "camps",
+      "monstrum",
+      "war",
+    ];
     ALL_TABS.forEach(function (t) {
       var btn = document.getElementById("camp-tab-btn-" + t);
       if (!btn) return;
@@ -18079,9 +18631,11 @@ const App = (function () {
       html +=
         '<div style="color:var(--text2);font-weight:600;margin-bottom:5px">Harmonogram Monstrum</div>';
       html +=
-        '<div style="color:var(--text3);margin-bottom:4px">Walki co 3 godziny: <span style="color:var(--text)">00:00 · 03:00 · 06:00 · 09:00 · 12:00 · 15:00 · 18:00 · 21:00</span></div>';
+        '<div style="color:var(--text3);margin-bottom:4px">Walki co 3 godziny: <span style="color:var(--text)">01:00 · 04:00 · 07:00 · 10:00 · 13:00 · 16:00 · 19:00 · 22:00</span></div>';
       html +=
-        '<div style="color:var(--text3)">Zapisy otwierają się <strong style="color:var(--gold2)">20 minut przed</strong> każdą walką.</div>';
+        '<div style="color:var(--text3);margin-bottom:4px">Zapisy otwierają się <strong style="color:var(--gold2)">20 minut przed</strong> każdą walką.</div>';
+      html +=
+        '<div style="color:var(--text3);font-size:0.79rem">✦ Walki o 07:00, 10:00, 13:00, 16:00, 19:00 i 22:00 pokrywają się z wojnami obozów.</div>';
       html += "</div>";
       if (cd.nextSpawnAt) {
         var spawnMs = cd.nextSpawnAt - now;
@@ -18376,29 +18930,18 @@ const App = (function () {
     }
 
     if (wars.length === 0) {
-      if (localCd > now) {
-        var cdH = Math.ceil((localCd - now) / 3600000);
-        html +=
-          '<div style="color:#e0b84b;font-size:0.84rem;margin-bottom:10px">⏱ Twój obóz może atakować ponownie za ' +
-          cdH +
-          "h.</div>";
-      }
-      for (var _pck2 in pairCds) {
-        if (pairCds[_pck2] > now) {
-          var _pcH = Math.ceil((pairCds[_pck2] - now) / 3600000);
-          html +=
-            '<div style="color:var(--text3);font-size:0.83rem;margin-bottom:6px">⏱ Następna walka z ' +
-            esc(CAMP_NAMES_WAR[_pck2] || _pck2) +
-            " za " +
-            _pcH +
-            "h.</div>";
-        }
-      }
-      if (isCommander && localCd <= now) {
-        html +=
-          '<button class="btn btn-primary btn-sm" onclick="App.warDeclare()" style="font-size:0.84rem;margin-bottom:4px">⚔ Wypowiedz wojnę</button>';
-      }
+      html +=
+        '<div style="color:var(--text3);font-size:0.83rem;margin-bottom:10px">Brak aktywnych wojen. Kolejna wojna zostanie ogłoszona automatycznie o pełnej godzinie.</div>';
     }
+    html +=
+      '<div style="background:rgba(74,176,74,0.06);border:1px solid rgba(74,176,74,0.2);border-radius:4px;padding:8px 12px;font-size:0.8rem;color:var(--text3);margin-top:6px">';
+    html +=
+      '<div style="margin-bottom:4px;color:var(--text2)">Harmonogram automatycznych wojen (czas polski):</div>';
+    html +=
+      "<div>07:00 Nowy vs Bagno &nbsp;·&nbsp; 10:00 Nowy vs Stary &nbsp;·&nbsp; 13:00 Bagno vs Stary</div>";
+    html +=
+      "<div>16:00 Nowy vs Bagno &nbsp;·&nbsp; 19:00 Nowy vs Stary &nbsp;·&nbsp; 22:00 Bagno vs Stary</div>";
+    html += "</div>";
 
     html += "</div></div>";
 
@@ -20713,11 +21256,7 @@ const App = (function () {
       var baitRemMs = baitActive
         ? Math.max(0, data.baitExpiresAt - Date.now())
         : 0;
-      var baitRemMin = Math.floor(baitRemMs / 60000);
-      var baitRemSec = Math.floor((baitRemMs % 60000) / 1000);
-      var baitTimeStr = baitActive
-        ? baitRemMin + "min " + baitRemSec + "s"
-        : "";
+      var baitTimeStr = baitActive ? App.formatDuration(baitRemMs) : "";
 
       var positions = [
         "top:0;left:50%;transform:translateX(-50%)",
@@ -20768,9 +21307,9 @@ const App = (function () {
           : '<span style="color:var(--text3)">Zanęta nieaktywna</span>') +
         "</div>" +
         (baitActive
-          ? '<div style="font-size:0.82rem;color:var(--text3)">Pozostało: ' +
+          ? '<div style="font-size:0.82rem;color:var(--text3)">Pozostało: <span id="fishing-bait-countdown">' +
             baitTimeStr +
-            ' &nbsp;·&nbsp; <span style="color:#4ab04a">+10% szansy połowu</span></div>'
+            '</span> &nbsp;·&nbsp; <span style="color:#4ab04a">+10% szansy połowu</span></div>'
           : '<div style="font-size:0.82rem;color:var(--text3)">Zanęć łowisko aby wszyscy wędkarze zyskali +10% szansy połowu na 1 godzinę</div>') +
         "</div>" +
         '<button class="btn btn-secondary btn-sm" style="white-space:nowrap" onclick="App._fishingBuyBait()">Zanęć na godzinę<br><span style="font-size:0.75rem;opacity:0.8">10 000 złota</span></button>' +
@@ -20854,12 +21393,12 @@ const App = (function () {
       );
       return;
     }
-    if (App.state.inMine) {
+    if (char.activity && char.activity.type === "mining") {
       App.showConfirm(
         "Opuścić kopalnię?",
         "Rozpoczęcie wędkowania wymaga wyjścia z kopalni. Kontynuować?",
         function () {
-          App.mineGame.leave();
+          App.stopMining();
           App.doStartFishing(false, true);
         },
       );
@@ -20954,6 +21493,7 @@ const App = (function () {
       App.updateCharacterUI(App.state.character);
       App.renderActivityDisplay();
       App.renderFishingView();
+      App.sounds.play("STEP_WATER_05.WAV");
       App.showNotification("Zarzuciłeś wędkę!", "success");
     } catch (e) {
       App.showNotification("Błąd połączenia", "error");
@@ -21573,6 +22113,7 @@ const App = (function () {
         parts.push("+" + gained.cooking_xp + " EXP gotowania");
       if (gained.expedition_charges)
         parts.push("+" + gained.expedition_charges + " ładunek wyprawy");
+      App.sounds.play("EAT_MEAT.WAV");
       App.showNotification(
         "Smacznego! " + (parts.length ? parts.join(", ") : ""),
         "success",
@@ -21624,6 +22165,7 @@ const App = (function () {
       char.activity = data.activity || char.activity;
       if (data.inventory) char.inventory = data.inventory;
       App.fixServerTimestamps(char);
+      App.sounds.play("PAN_FRYING_SHORT.WAV");
       App.showNotification("Rozpoczęto gotowanie!", "success");
       App.renderCookingView();
       App.renderActivityDisplay();
@@ -21784,6 +22326,15 @@ const App = (function () {
     });
     html += "</div>";
 
+    var _cookWxEff = App._weatherCurrentEffect || null;
+    var _cookSpeedBonus =
+      _cookWxEff && _cookWxEff.type === "cook_speed_pct" ? _cookWxEff.value : 0;
+    if (_cookSpeedBonus > 0) {
+      html +=
+        '<div style="margin-bottom:10px;padding:7px 12px;background:rgba(74,176,74,0.08);border:1px solid rgba(74,176,74,0.35);border-radius:6px;font-size:0.82rem;color:#4ab04a">Pogoda: <strong>Czas gotowania skrócony o ' +
+        _cookSpeedBonus +
+        "%</strong></div>";
+    }
     if (isCooking) {
       var rec = App._COOKING_RECIPES[activity.recipeId];
       var rName = rec ? rec.name : activity.recipeId;
@@ -21911,9 +22462,21 @@ const App = (function () {
         '<div style="font-size:0.78rem;color:#f59e0b">Efekt: ' +
         _cookEffectLabel(rec.effect) +
         "</div>";
+      var _effCookMs =
+        _cookSpeedBonus > 0
+          ? Math.round(rec.cookTimeMs * (1 - _cookSpeedBonus / 100))
+          : rec.cookTimeMs;
+      var _cookTimeStr =
+        _cookSpeedBonus > 0
+          ? '<span style="text-decoration:line-through;opacity:0.5">' +
+            _fmtCookMs(rec.cookTimeMs) +
+            '</span> <span style="color:#4ab04a">' +
+            _fmtCookMs(_effCookMs) +
+            "</span>"
+          : _fmtCookMs(rec.cookTimeMs);
       html +=
         '<div style="font-size:0.75rem;color:var(--text3)">Czas: ' +
-        _fmtCookMs(rec.cookTimeMs) +
+        _cookTimeStr +
         " · +" +
         rec.xpOnCook +
         " EXP gotowania</div>";
